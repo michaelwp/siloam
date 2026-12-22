@@ -86,7 +86,7 @@ function KasCard({
           Buka Kas →
         </Link>
       </header>
-      <div className="stats">
+      <div className="stats kas-stats">
         <KasTile label={books.length > 1 ? 'Total saldo' : 'Saldo'} value={t.in - t.out} />
         <KasTile label="Kas masuk" value={t.monthIn} note={`bulan ${month}`} />
         <KasTile label="Kas keluar" value={t.monthOut} note={`bulan ${month}`} />

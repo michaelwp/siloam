@@ -2303,6 +2303,18 @@ textarea {
 .negative {
   color: var(--danger);
 }
+/* kas tiles: as wide as their amount (on one line), sharing the row; they wrap when it is full */
+.stats.kas-stats {
+  display: flex;
+  flex-wrap: wrap;
+}
+.kas-stats > .stat {
+  flex: 1 0 auto;
+  min-width: 120px;
+}
+.kas-stats .stat-value {
+  white-space: nowrap;
+}
 .stat.static {
   cursor: default;
 }
@@ -2311,6 +2323,30 @@ textarea {
 }
 .kas-table td.num {
   white-space: nowrap;
+}
+/* the paper book's layout: a block (a day's heading and its lines) is ruled off from the next */
+.kas-table tbody td {
+  border-bottom: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.kas-table tbody tr.block-start td,
+.kas-table tfoot tr.block-start td {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+.kas-table tbody tr:last-child td {
+  padding-bottom: 10px;
+}
+.kas-table td.kas-item {
+  padding-left: 28px;
+}
+.kas-table tfoot td {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.kas-month + .kas-month {
+  margin-top: 8px;
 }
 .kas-status {
   margin-bottom: 16px;

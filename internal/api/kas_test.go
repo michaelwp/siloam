@@ -106,6 +106,19 @@ func TestKas(t *testing.T) {
 	if code, out := call(h, treasurer, "PUT", "/api/kas/"+id, in(3, "in", "1400000", svc3.ID.Hex(), "")); code != http.StatusOK || out["serviceLabel"] != "Ibadah Kolom · Kel. Umboh · 2026-10-20" {
 		t.Errorf("update after the ibadah was deleted: %d %v", code, out)
 	}
+	// the heading it is listed under (lines cleaned, empty ones dropped) and its "No"
+	grouped := `{"kolom":3,"kind":"out","date":"2026-10-20T00:00:00Z","amount":142000,"description":"ibadah kolom 14 nov",` +
+		`"group":" Setoran  derma \n\n Kel. Umboh ","ref":" kwt "}`
+	if code, out := call(h, treasurer, "PUT", "/api/kas/"+id, grouped); code != http.StatusOK || out["group"] != "Setoran derma\nKel. Umboh" || out["ref"] != "kwt" {
+		t.Errorf("update with a heading: %d %v", code, out)
+	}
+	if code, out := call(h, treasurer, "PUT", "/api/kas/"+id, in(3, "in", "1400000", "", "Persembahan")); code != http.StatusOK || out["group"] != "" || out["ref"] != "" {
+		t.Errorf("heading and No not cleared: %d %v", code, out)
+	}
+	tooMany := `{"kolom":3,"kind":"out","date":"2026-10-20T00:00:00Z","amount":1,"description":"x","group":"a\nb\nc\nd\ne"}`
+	if code, _ := call(h, treasurer, "PUT", "/api/kas/"+id, tooMany); code != http.StatusBadRequest {
+		t.Errorf("heading of 5 lines: %d", code)
+	}
 	if code, _ := call(h, kolom5, "DELETE", "/api/kas/"+id, ""); code != http.StatusForbidden {
 		t.Errorf("delete by a non-treasurer: %d", code)
 	}

@@ -1,5 +1,5 @@
-// A small Excel (.xlsx) writer: one sheet of text, numbers and dates, with a
-// few styles. Enough for the exports, without a spreadsheet library. An .xlsx
+// A small Excel (.xlsx) writer: sheets of text, numbers, dates and simple
+// formulas, with a few styles. Enough for the exports, without a spreadsheet library. An .xlsx
 // file is a zip of XML parts; this one is stored (not compressed), which is
 // valid and small enough for a cash book.
 
@@ -9,7 +9,14 @@ export type CellStyle = 'bold' | 'money' | 'moneyBold' | 'date'
 /** null: an empty cell; a Date: a calendar day (its UTC date). */
 export type CellValue = string | number | Date | null
 
-export type Cell = CellValue | { v: CellValue; style: CellStyle }
+/**
+ * A cell with a style, or a formula ([f], without "=": "SUM(D5:D40)") whose
+ * value [v] is what it comes to, shown until the file is recalculated.
+ */
+export type Cell = CellValue | { v: CellValue; style?: CellStyle; f?: string }
+
+/** One sheet: its name (at most 31 characters, as Excel allows), rows and column widths. */
+export type Sheet = { name: string; rows: Cell[][]; widths?: number[] }
 
 // cellXfs indexes in styles.xml: 0 normal, then these
 const STYLE_INDEX: Record<CellStyle, number> = { bold: 1, money: 2, moneyBold: 3, date: 4 }
@@ -36,9 +43,11 @@ function serial(d: Date) {
 }
 
 function cellXml(c: Cell, ref: string) {
-  const { v, style } = c !== null && typeof c === 'object' && !(c instanceof Date) ? c : { v: c, style: undefined }
-  if (v === null || v === '') return ''
+  const { v, style, f } =
+    c !== null && typeof c === 'object' && !(c instanceof Date) ? c : { v: c, style: undefined, f: undefined }
   const s = style ? ` s="${STYLE_INDEX[style]}"` : v instanceof Date ? ` s="${STYLE_INDEX.date}"` : ''
+  if (f) return `<c r="${ref}"${s}><f>${esc(f)}</f>${typeof v === 'number' ? `<v>${v}</v>` : ''}</c>`
+  if (v === null || v === '') return ''
   if (v instanceof Date) return `<c r="${ref}"${s}><v>${serial(v)}</v></c>`
   if (typeof v === 'number') return Number.isFinite(v) ? `<c r="${ref}"${s}><v>${v}</v></c>` : ''
   // inline text: never read as a formula
@@ -77,9 +86,19 @@ const STYLES =
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
   '</styleSheet>'
 
-/** The .xlsx file of one sheet ([name]: at most 31 characters, as Excel allows). */
+/** A name Excel takes for a sheet: no []:*?/\ and at most 31 characters. */
+export function sheetName(name: string) {
+  return name.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31)
+}
+
+/** The .xlsx file of one sheet. */
 export function xlsx(name: string, rows: Cell[][], widths: number[] = []): Blob {
-  const sheet = esc(name.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31))
+  return workbook([{ name, rows, widths }])
+}
+
+/** The .xlsx file of the sheets, in order (names must differ). */
+export function workbook(sheets: Sheet[]): Blob {
+  const n = sheets.map((_, i) => i + 1)
   const files: [string, string][] = [
     [
       '[Content_Types].xml',
@@ -88,7 +107,12 @@ export function xlsx(name: string, rows: Cell[][], widths: number[] = []): Blob 
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        n
+          .map(
+            (i) =>
+              `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+          )
+          .join('') +
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
         '</Types>',
     ],
@@ -103,17 +127,24 @@ export function xlsx(name: string, rows: Cell[][], widths: number[] = []): Blob 
       'xl/workbook.xml',
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        `<sheets><sheet name="${sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+        `<sheets>${sheets.map((sh, i) => `<sheet name="${esc(sheetName(sh.name))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>` +
+        // formulas are worked out again when the file is opened
+        '<calcPr fullCalcOnLoad="1"/></workbook>',
     ],
     [
       'xl/_rels/workbook.xml.rels',
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        n
+          .map(
+            (i) =>
+              `<Relationship Id="rId${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i}.xml"/>`,
+          )
+          .join('') +
+        `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         '</Relationships>',
     ],
-    ['xl/worksheets/sheet1.xml', sheetXml(rows, widths)],
+    ...sheets.map((sh, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh.rows, sh.widths ?? [])]),
     ['xl/styles.xml', STYLES],
   ]
   return new Blob([zip(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })

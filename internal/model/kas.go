@@ -32,12 +32,20 @@ type KasEntry struct {
 	// ServiceLabel names that ibadah as it was when saved ("Ibadah Kolom ·
 	// Kel. Umboh · 2026-11-03"), so the entry still says it if the service
 	// is deleted later
-	ServiceLabel string    `bson:"serviceLabel,omitempty" json:"serviceLabel"`
-	Description  string    `bson:"description" json:"description"`
-	CreatedBy    string    `bson:"createdBy" json:"createdBy"`
-	UpdatedBy    string    `bson:"updatedBy,omitempty" json:"updatedBy,omitempty"`
-	CreatedAt    time.Time `bson:"createdAt" json:"createdAt"`
-	UpdatedAt    time.Time `bson:"updatedAt" json:"updatedAt"`
+	ServiceLabel string `bson:"serviceLabel,omitempty" json:"serviceLabel"`
+	Description  string `bson:"description" json:"description"`
+	// Group is the heading the entry is listed under in the book, one or
+	// more lines ("Derma ibadah minggu 1\nKel. Umboh", "Setoran derma"):
+	// entries of the same day with the same heading are shown as one block,
+	// as in a hand-kept kas book. "" = an entry of its own.
+	Group string `bson:"group,omitempty" json:"group"`
+	// Ref is the "No" of the book: the receipt (kwitansi, nota) or number
+	// the line is backed by ("kwt", "1.12"); optional.
+	Ref       string    `bson:"ref,omitempty" json:"ref"`
+	CreatedBy string    `bson:"createdBy" json:"createdBy"`
+	UpdatedBy string    `bson:"updatedBy,omitempty" json:"updatedBy,omitempty"`
+	CreatedAt time.Time `bson:"createdAt" json:"createdAt"`
+	UpdatedAt time.Time `bson:"updatedAt" json:"updatedAt"`
 	// Book names the book in answers ("Kolom 3", "BIPRA Pemuda"; not stored)
 	Book string `bson:"-" json:"book,omitempty"`
 }

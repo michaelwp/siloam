@@ -196,13 +196,17 @@ export type KasEntry = {
   serviceId: string | null // the ibadah the cash came from (or was spent for)
   serviceLabel: string // that ibadah's name when saved (kept if it is deleted)
   description: string
+  // the heading it is listed under, one or more lines ("Setoran derma",
+  // "Derma ibadah minggu 1\nKel. Umboh"); "" = an entry of its own
+  group: string
+  ref: string // the "No" of the book: its receipt (kwitansi, nota); optional
   createdBy: string
   updatedBy?: string
   createdAt: string
   updatedAt: string
 }
 
-export type KasInput = Pick<KasEntry, 'kind' | 'date' | 'amount' | 'description'> & {
+export type KasInput = Pick<KasEntry, 'kind' | 'date' | 'amount' | 'description' | 'group' | 'ref'> & {
   serviceId: string
 } & ({ kolom: number } | { bipraId: string })
 

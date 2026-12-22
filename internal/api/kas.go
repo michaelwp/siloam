@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -33,6 +34,14 @@ const MaxKasAmount = 10_000_000_000_000
 // maxKasDescription is the longest description, in characters.
 const maxKasDescription = 300
 
+// maxKasGroup and maxKasGroupLines bound an entry's heading (Group);
+// maxKasRef its "No".
+const (
+	maxKasGroup      = 200
+	maxKasGroupLines = 4
+	maxKasRef        = 20
+)
+
 type kasInput struct {
 	Kolom       int        `json:"kolom"`   // a kolom's book, or
 	BipraID     string     `json:"bipraId"` // a BIPRA category's
@@ -41,6 +50,8 @@ type kasInput struct {
 	Amount      int64      `json:"amount"`
 	ServiceID   string     `json:"serviceId"` // "" = not from (or for) an ibadah
 	Description string     `json:"description"`
+	Group       string     `json:"group"` // heading lines ("\n" between); optional
+	Ref         string     `json:"ref"`   // the "No" (receipt); optional
 }
 
 // KasBook is a cash book (a kolom's, or a BIPRA category's: BipraID and
@@ -192,7 +203,10 @@ func (a *API) kasSummary(w http.ResponseWriter, r *http.Request) {
 // name, and the book's name in Book). old is the entry being changed (nil:
 // a new one): it may keep its link to an ibadah deleted since.
 func (a *API) kasEntry(r *http.Request, in kasInput, old *model.KasEntry) (model.KasEntry, error) {
-	e := model.KasEntry{Kind: in.Kind, Amount: in.Amount, Description: clean(in.Description)}
+	e := model.KasEntry{
+		Kind: in.Kind, Amount: in.Amount, Description: clean(in.Description),
+		Group: cleanLines(in.Group), Ref: clean(in.Ref),
+	}
 	switch {
 	case in.BipraID != "" && in.Kolom != 0:
 		return e, bad("pilih kolom atau kategori BIPRA, bukan keduanya")
@@ -237,6 +251,12 @@ func (a *API) kasEntry(r *http.Request, in kasInput, old *model.KasEntry) (model
 	e.Date = *d
 	if utf8.RuneCountInString(e.Description) > maxKasDescription {
 		return e, bad("keterangan paling banyak %d karakter", maxKasDescription)
+	}
+	if utf8.RuneCountInString(e.Group) > maxKasGroup || strings.Count(e.Group, "\n") >= maxKasGroupLines {
+		return e, bad("judul kelompok paling banyak %d baris, %d karakter", maxKasGroupLines, maxKasGroup)
+	}
+	if utf8.RuneCountInString(e.Ref) > maxKasRef {
+		return e, bad("no. bukti paling banyak %d karakter", maxKasRef)
 	}
 	if in.ServiceID == "" {
 		if e.Description == "" {
@@ -413,4 +433,15 @@ func username(r *http.Request) string {
 		return u.Username
 	}
 	return ""
+}
+
+// cleanLines cleans each line of s (see clean) and drops the empty ones.
+func cleanLines(s string) string {
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = clean(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, "\n")
 }

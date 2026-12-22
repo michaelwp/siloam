@@ -15,10 +15,11 @@ import { bipraOnly, managesBipraKas, managesKas, useAuth } from '../auth'
 import { KasTile } from '../components/KasStatus'
 import { ConfirmDelete, Field, FormShell, Modal, PageHeader, Status } from '../components/ui'
 import { kolomLabel, useData } from '../data'
-import { fromInputDate, localToday, longDate, MONTHS, rupiah, toInputDate } from '../format'
+import { fromInputDate, localToday, longDate, rupiah, toInputDate } from '../format'
 import { useSchedule } from '../schedule'
 import { useLoad } from '../useLoad'
-import { xlsx, type Cell } from '../xlsx'
+import { bookView, kasSheets, periodLabel, type BookView, type MonthView, type Period } from '../kasBook'
+import { workbook } from '../xlsx'
 
 /**
  * Kas: the cash books. "Kas Kolom": each kolom's, following the sidebar's
@@ -113,7 +114,7 @@ function KasOverview({ bipra }: { bipra: boolean }) {
       <Status loading={loading} error={error} empty={!!data && !data.length} />
       {data && data.length > 0 && (
         <>
-          <div className="stats">
+          <div className="stats kas-stats">
             <KasTile label="Total kas masuk" value={total.in} />
             <KasTile label="Total kas keluar" value={total.out} />
             <KasTile label="Total saldo" value={total.in - total.out} />
@@ -161,18 +162,15 @@ function KasOverview({ bipra }: { bipra: boolean }) {
   )
 }
 
-/** "" = the whole book, else a month "2026-11". */
-type Period = string
+type Dialog =
+  | { kind: 'add'; entryKind: KasKind; preset?: Preset }
+  | { kind: 'edit' | 'delete'; entry: KasEntry }
+  | null
 
-function periodLabel(p: Period) {
-  if (!p) return 'sepanjang waktu'
-  const [y, m] = p.split('-').map(Number)
-  return `${MONTHS[m - 1]} ${y}`
-}
+/** What a new entry starts with: added under a heading already in the book. */
+type Preset = { date: string; group: string }
 
-type Dialog = { kind: 'add'; entryKind: KasKind } | { kind: 'edit' | 'delete'; entry: KasEntry } | null
-
-/** One cash book for a month (or all of it), with the running balance. */
+/** One cash book for a month (or all of it), laid out as it is kept on paper. */
 function KasBookPage({ book: which }: { book: Book }) {
   const { user } = useAuth()
   const { allServices, loading: scheduleLoading, error: scheduleError } = useSchedule()
@@ -258,7 +256,7 @@ function KasBookPage({ book: which }: { book: Book }) {
       )}
       {book && view && (
         <>
-          <div className="stats">
+          <div className="stats kas-stats">
             {period && <KasTile label="Saldo awal" value={view.opening} note={`sebelum ${periodLabel(period)}`} />}
             <KasTile label="Kas masuk" value={view.in} note={periodLabel(period)} />
             <KasTile label="Kas keluar" value={view.out} note={periodLabel(period)} />
@@ -268,67 +266,44 @@ function KasBookPage({ book: which }: { book: Book }) {
               note={period ? `akhir ${periodLabel(period)}` : undefined}
             />
           </div>
-          {view.rows.length ? (
-            <div className="table-wrap">
-              <table className="kas-table">
-                <thead>
-                  <tr>
-                    <th>Tanggal</th>
-                    <th>Keterangan</th>
-                    <th className="num">Masuk</th>
-                    <th className="num">Keluar</th>
-                    <th className="num">Saldo</th>
-                    {canEdit && (
-                      <th className="no-print">
-                        <span className="sr-only">Aksi</span>
-                      </th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {view.rows.map(({ entry: e, balance }) => (
-                    <tr key={e.id}>
-                      <td className="nowrap">{longDate(e.date)}</td>
-                      <td>
-                        <EntryText
-                          entry={e}
-                          service={e.serviceId ? services.get(e.serviceId) : undefined}
-                          scheduleKnown={scheduleKnown}
-                          withKolom={bipra}
-                        />
-                      </td>
-                      <td className="num">{e.kind === 'in' ? rupiah(e.amount) : ''}</td>
-                      <td className="num">{e.kind === 'out' ? rupiah(e.amount) : ''}</td>
-                      <td className={`num strong${balance < 0 ? ' negative' : ''}`}>{rupiah(balance)}</td>
-                      {canEdit && (
-                        <td className="actions no-print">
-                          <button className="link" onClick={() => setDialog({ kind: 'edit', entry: e })}>
-                            Ubah
-                          </button>
-                          <button className="link danger" onClick={() => setDialog({ kind: 'delete', entry: e })}>
-                            Hapus
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {view.months.length ? (
+            view.months.map((m) => (
+              <section key={m.month} className="kas-month">
+                {!period && <h3 className="subsection-title">{periodLabel(m.month)}</h3>}
+                <MonthTable
+                  month={m}
+                  services={services}
+                  scheduleKnown={scheduleKnown}
+                  withKolom={bipra}
+                  canEdit={canEdit}
+                  onAdd={(entryKind, preset) => setDialog({ kind: 'add', entryKind, preset })}
+                  onEdit={(entry) => setDialog({ kind: 'edit', entry })}
+                  onDelete={(entry) => setDialog({ kind: 'delete', entry })}
+                />
+              </section>
+            ))
           ) : (
-            <p className="status">Belum ada catatan kas {period ? `pada ${periodLabel(period)}` : ''}.</p>
+            <p className="status">Belum ada catatan kas.</p>
           )}
         </>
       )}
 
       {dialog?.kind === 'add' && (
-        <KasForm book={which} kind={dialog.entryKind} onClose={() => setDialog(null)} onSaved={done} />
+        <KasForm
+          book={which}
+          kind={dialog.entryKind}
+          preset={dialog.preset}
+          entries={book?.entries ?? []}
+          onClose={() => setDialog(null)}
+          onSaved={done}
+        />
       )}
       {dialog?.kind === 'edit' && (
         <KasForm
           book={which}
           kind={dialog.entry.kind}
           entry={dialog.entry}
+          entries={book?.entries ?? []}
           onClose={() => setDialog(null)}
           onSaved={done}
         />
@@ -353,7 +328,147 @@ function KasBookPage({ book: which }: { book: Book }) {
   )
 }
 
-/** The ibadah (its current name, or the one saved if it was deleted), the description and who recorded it. */
+/**
+ * A month of the book like the paper one: No, Tanggal, Uraian, Penerimaan,
+ * Pengeluaran; entries of a day under the same heading as one block (the
+ * date and the heading once), then Jumlah, Saldo Bulan Lalu and Saldo.
+ */
+function MonthTable({
+  month: m,
+  services,
+  scheduleKnown,
+  withKolom,
+  canEdit,
+  onAdd,
+  onEdit,
+  onDelete,
+}: {
+  month: MonthView
+  services: Map<string, Service>
+  scheduleKnown: boolean
+  withKolom: boolean
+  canEdit: boolean
+  onAdd: (kind: KasKind, preset: Preset) => void
+  onEdit: (e: KasEntry) => void
+  onDelete: (e: KasEntry) => void
+}) {
+  const cols = canEdit ? 6 : 5
+  return (
+    <div className="table-wrap">
+      <table className="kas-table">
+        <thead>
+          <tr>
+            <th>No</th>
+            <th>Tanggal</th>
+            <th>Uraian</th>
+            <th className="num">Penerimaan</th>
+            <th className="num">Pengeluaran</th>
+            {canEdit && (
+              <th className="no-print">
+                <span className="sr-only">Aksi</span>
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {m.lines.length === 0 && (
+            <tr>
+              <td colSpan={cols} className="muted">
+                Belum ada catatan kas pada {periodLabel(m.month)}.
+              </td>
+            </tr>
+          )}
+          {m.lines.map((l) =>
+            l.kind === 'head' ? (
+              <tr key={`${l.entry.id}-${l.text}`} className={`kas-head${l.first ? ' block-start' : ''}`}>
+                <Blank />
+                <td className="nowrap">{l.date && longDate(l.date)}</td>
+                <td className="strong">{l.text}</td>
+                <Blank />
+                <Blank />
+                {canEdit && (
+                  <td className="actions no-print">
+                    {l.last && (
+                      <button
+                        className="link"
+                        title="Tambah baris di bawah judul ini"
+                        onClick={() => onAdd(l.entry.kind, { date: toInputDate(l.entry.date), group: l.entry.group })}
+                      >
+                        + Baris
+                      </button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ) : (
+              <tr
+                key={l.entry.id}
+                className={l.first ? 'block-start' : undefined}
+                title={`dicatat ${l.entry.createdBy}${l.entry.updatedBy ? ` · diubah ${l.entry.updatedBy}` : ''}`}
+              >
+                <td className="nowrap">{l.entry.ref}</td>
+                <td className="nowrap">{l.date && longDate(l.date)}</td>
+                <td className={l.entry.group ? 'kas-item' : undefined}>
+                  <EntryText
+                    entry={l.entry}
+                    service={l.entry.serviceId ? services.get(l.entry.serviceId) : undefined}
+                    scheduleKnown={scheduleKnown}
+                    withKolom={withKolom}
+                  />
+                </td>
+                <td className="num">{l.entry.kind === 'in' ? rupiah(l.entry.amount) : ''}</td>
+                <td className="num">{l.entry.kind === 'out' ? rupiah(l.entry.amount) : ''}</td>
+                {canEdit && (
+                  <td className="actions no-print">
+                    <button className="link" onClick={() => onEdit(l.entry)}>
+                      Ubah
+                    </button>
+                    <button className="link danger" onClick={() => onDelete(l.entry)}>
+                      Hapus
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ),
+          )}
+        </tbody>
+        <tfoot>
+          <tr className="block-start">
+            <Blank />
+            <Blank />
+            <td className="strong">Jumlah</td>
+            <td className="num strong">{rupiah(m.in)}</td>
+            <td className="num strong">{rupiah(m.out)}</td>
+            {canEdit && <Blank className="no-print" />}
+          </tr>
+          <tr>
+            <Blank />
+            <Blank />
+            <td className="strong">Saldo Bulan Lalu</td>
+            <td className={`num${m.opening < 0 ? ' negative' : ''}`}>{rupiah(m.opening)}</td>
+            <Blank />
+            {canEdit && <Blank className="no-print" />}
+          </tr>
+          <tr>
+            <Blank />
+            <Blank />
+            <td className="strong">Saldo</td>
+            <td className={`num strong${m.closing < 0 ? ' negative' : ''}`}>{rupiah(m.closing)}</td>
+            <Blank />
+            {canEdit && <Blank className="no-print" />}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  )
+}
+
+/** An empty cell of the book (no number, no date on this line). */
+function Blank({ className }: { className?: string }) {
+  return <td className={className} aria-hidden="true">{''}</td>
+}
+
+/** The description, or the ibadah (its current name, or the one saved if it was deleted) the cash is from or for. */
 function EntryText({
   entry: e,
   service,
@@ -366,20 +481,24 @@ function EntryText({
   withKolom: boolean
 }) {
   const ibadah = service ? serviceName(service, withKolom) : e.serviceLabel
+  const gone = !service && !!e.serviceId && scheduleKnown && <span className="muted"> (jadwal sudah dihapus)</span>
+  if (!e.description)
+    return (
+      <>
+        {ibadah}
+        {gone}
+      </>
+    )
   return (
     <>
+      {e.description}
       {ibadah && (
-        <span className="strong block">
+        <span className="muted small block">
           {e.kind === 'in' ? 'Dari ' : 'Untuk '}
           {ibadah}
-          {!service && e.serviceId && scheduleKnown && <span className="muted"> (jadwal sudah dihapus)</span>}
+          {gone}
         </span>
       )}
-      {e.description && <span className="block">{e.description}</span>}
-      <span className="muted small block">
-        dicatat {e.createdBy}
-        {e.updatedBy && ` · diubah ${e.updatedBy}`}
-      </span>
     </>
   )
 }
@@ -396,78 +515,12 @@ function serviceName(s: Service, withKolom = false) {
     .join(' · ')
 }
 
-type BookView = {
-  opening: number
-  in: number
-  out: number
-  closing: number
-  rows: { entry: KasEntry; balance: number }[]
+/** The Uraian of an entry as plain text: its description, the ibadah, or both. */
+function entryText(e: KasEntry, services: Map<string, Service>, withKolom: boolean) {
+  const s = e.serviceId ? services.get(e.serviceId) : undefined
+  const ibadah = s ? serviceName(s, withKolom) : e.serviceLabel
+  return [e.description, ibadah].filter(Boolean).join(' · ')
 }
-
-/** The entries of the period with their running balance, and the period's totals. */
-function bookView(entries: KasEntry[], period: Period): BookView {
-  const v: BookView = { opening: 0, in: 0, out: 0, closing: 0, rows: [] }
-  let balance = 0
-  for (const e of entries) {
-    const month = e.date.slice(0, 7)
-    if (period && month > period) break // oldest first: the rest is later
-    balance += e.kind === 'in' ? e.amount : -e.amount
-    if (period && month < period) {
-      v.opening = balance
-      continue
-    }
-    if (e.kind === 'in') v.in += e.amount
-    else v.out += e.amount
-    v.rows.push({ entry: e, balance })
-  }
-  v.closing = balance
-  return v
-}
-
-/** One exported line: an entry with its running balance, or the opening balance (entry null). */
-type ExportRow = {
-  date: string | null // YYYY-MM-DD
-  kind: string
-  ibadah: string
-  description: string
-  in: number | null
-  out: number | null
-  balance: number
-  by: string
-}
-
-/** The lines of the book as shown (the period, with its opening balance). */
-function exportRows(book: Book, period: Period, view: BookView, services: Map<string, Service>): ExportRow[] {
-  const rows: ExportRow[] = []
-  if (period) {
-    rows.push({
-      date: null,
-      kind: '',
-      ibadah: '',
-      description: 'Saldo awal',
-      in: null,
-      out: null,
-      balance: view.opening,
-      by: '',
-    })
-  }
-  for (const { entry: e, balance } of view.rows) {
-    const s = e.serviceId ? services.get(e.serviceId) : undefined
-    rows.push({
-      date: toInputDate(e.date),
-      kind: e.kind === 'in' ? 'Masuk' : 'Keluar',
-      ibadah: s ? serviceName(s, book.kind === 'bipra') : e.serviceLabel,
-      description: e.description,
-      in: e.kind === 'in' ? e.amount : null,
-      out: e.kind === 'out' ? e.amount : null,
-      balance,
-      by: e.createdBy,
-    })
-  }
-  return rows
-}
-
-const EXPORT_HEADER = ['Tanggal', 'Jenis', 'Ibadah', 'Keterangan', 'Masuk', 'Keluar', 'Saldo', 'Dicatat oleh']
 
 function exportName(book: Book, period: Period) {
   return `kas-${bookSlug(book)}${period ? `-${period}` : ''}`
@@ -494,41 +547,40 @@ function cell(v: string | number | null) {
   return `"${s.replaceAll('"', '""')}"`
 }
 
+const CSV_HEADER = ['No', 'Tanggal', 'Jenis', 'Judul', 'Uraian', 'Masuk', 'Keluar', 'Saldo', 'Dicatat oleh']
+
+/** The book as a CSV table: one line per entry (in the book's order), with the running balance. */
 function downloadCsv(book: Book, period: Period, view: BookView, services: Map<string, Service>) {
-  const lines = [EXPORT_HEADER.map(cell).join(';')]
-  for (const r of exportRows(book, period, view, services)) {
-    lines.push([r.date, r.kind, r.ibadah, r.description, r.in, r.out, r.balance, r.by].map(cell).join(';'))
+  const out = [CSV_HEADER.map(cell).join(';')]
+  const line = (row: (string | number | null)[]) => out.push(row.map(cell).join(';'))
+  if (period) line(['', '', '', '', 'Saldo awal', null, null, view.opening, ''])
+  let balance = view.opening
+  for (const m of view.months) {
+    for (const l of m.lines) {
+      if (l.kind !== 'entry') continue
+      const e = l.entry
+      balance += e.kind === 'in' ? e.amount : -e.amount
+      line([
+        e.ref,
+        toInputDate(e.date),
+        e.kind === 'in' ? 'Masuk' : 'Keluar',
+        e.group.replaceAll('\n', ' · '),
+        entryText(e, services, book.kind === 'bipra'),
+        e.kind === 'in' ? e.amount : null,
+        e.kind === 'out' ? e.amount : null,
+        balance,
+        e.createdBy,
+      ])
+    }
   }
   // a BOM so spreadsheet apps read it as UTF-8
-  save(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${exportName(book, period)}.csv`)
+  save(new Blob(['﻿' + out.join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${exportName(book, period)}.csv`)
 }
 
-const money = (v: number | null): Cell => (v === null ? null : { v, style: 'money' })
-const total = (v: number): Cell => ({ v, style: 'moneyBold' })
-
-/**
- * The book as an Excel file: a title, the header, the lines (real dates and
- * amounts, so they can be summed and sorted) and the period's totals.
- */
+/** The book as an Excel file laid out like the paper kas book (see kasSheets). */
 function downloadXlsx(book: Book, period: Period, view: BookView, services: Map<string, Service>) {
-  const rows: Cell[][] = [
-    [{ v: `${bookTitle(book)} — ${periodLabel(period)}`, style: 'bold' }],
-    [],
-    EXPORT_HEADER.map((h) => ({ v: h, style: 'bold' })),
-    ...exportRows(book, period, view, services).map((r): Cell[] => [
-      r.date ? new Date(`${r.date}T00:00:00Z`) : null,
-      r.kind,
-      r.ibadah,
-      r.date ? r.description : { v: r.description, style: 'bold' },
-      money(r.in),
-      money(r.out),
-      r.date ? money(r.balance) : total(r.balance),
-      r.by,
-    ]),
-    [],
-    [null, null, null, { v: 'Jumlah', style: 'bold' }, total(view.in), total(view.out), total(view.closing)],
-  ]
-  save(xlsx(bookTitle(book), rows, [14, 10, 42, 42, 15, 15, 16, 16]), `${exportName(book, period)}.xlsx`)
+  const sheets = kasSheets(bookTitle(book), view, (e) => entryText(e, services, book.kind === 'bipra'))
+  save(workbook(sheets), `${exportName(book, period)}.xlsx`)
 }
 
 /** Adds or changes an entry: cash in (from an ibadah or another source) or cash out. */
@@ -536,22 +588,33 @@ function KasForm({
   book,
   kind: kind0,
   entry,
+  preset,
+  entries,
   onClose,
   onSaved,
 }: {
   book: Book
   kind: KasKind
   entry?: KasEntry
+  preset?: Preset // a new line under a heading already in the book
+  entries: KasEntry[] // the book's, for the headings already used
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
   const { allServices, types, loading: scheduleLoading, error: scheduleError } = useSchedule()
   const [kind, setKind] = useState<KasKind>(kind0)
-  const [date, setDate] = useState(entry ? toInputDate(entry.date) : localToday())
+  const [date, setDate] = useState(entry ? toInputDate(entry.date) : (preset?.date ?? localToday()))
   const [amount, setAmount] = useState(entry ? String(entry.amount) : '')
-  const [fromService, setFromService] = useState(entry ? !!entry.serviceId : kind0 === 'in')
+  const [fromService, setFromService] = useState(entry ? !!entry.serviceId : !preset && kind0 === 'in')
   const [serviceId, setServiceId] = useState(entry?.serviceId ?? '')
   const [description, setDescription] = useState(entry?.description ?? '')
+  const [group, setGroup] = useState(entry?.group ?? preset?.group ?? '')
+  const [ref, setRef] = useState(entry?.ref ?? '')
+  // the headings already used on that day (to put this line under one of them)
+  const dayGroups = useMemo(
+    () => [...new Set(entries.filter((e) => toInputDate(e.date) === date && e.group).map((e) => e.group))],
+    [entries, date],
+  )
 
   // the book's ibadah (a kolom's; for a category, those of the jenis linked
   // to it in every kolom), the latest first (the ones still to come after
@@ -589,6 +652,8 @@ function KasForm({
             amount: n,
             serviceId: fromService ? serviceId : '',
             description,
+            group,
+            ref,
           }
           if (entry) await kasApi.update(entry.id, input)
           else await kasApi.create(input)
@@ -668,6 +733,34 @@ function KasForm({
             </select>
           </Field>
         )}
+        <Field label="Judul (opsional)" wide>
+          <textarea
+            rows={2}
+            maxLength={200}
+            value={group}
+            placeholder={'mis. Setoran derma — atau dua baris:\nDerma ibadah minggu 1\nKel. …'}
+            onChange={(e) => setGroup(e.target.value)}
+          />
+          <span className="muted small">
+            Baris di atas catatan ini di buku kas. Catatan di tanggal yang sama dengan judul yang sama tampil bersama
+            di bawahnya (mis. Pundi 1, Pundi 2).
+          </span>
+        </Field>
+        {dayGroups.length > 0 && (
+          <Field label="Judul yang sudah ada di tanggal ini" wide>
+            <select value={dayGroups.includes(group) ? group : ''} onChange={(e) => setGroup(e.target.value)}>
+              <option value="">— pilih untuk memakai judul yang sama —</option>
+              {dayGroups.map((g) => (
+                <option key={g} value={g}>
+                  {g.replaceAll('\n', ' · ')}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        <Field label="No. bukti (opsional)">
+          <input maxLength={20} value={ref} placeholder="mis. kwt, nota 1" onChange={(e) => setRef(e.target.value)} />
+        </Field>
         <Field label={fromService ? 'Keterangan (opsional)' : 'Keterangan'} wide>
           <textarea
             rows={2}
@@ -675,9 +768,11 @@ function KasForm({
             required={!fromService}
             value={description}
             placeholder={
-              kind === 'in'
-                ? 'mis. Persembahan syukur, sumbangan Kel. …, iuran …'
-                : 'mis. Konsumsi ibadah, bantuan duka Kel. …, alat tulis …'
+              group
+                ? 'mis. Pundi 1, Pastori, ibadah kolom 14 nov'
+                : kind === 'in'
+                  ? 'mis. Persembahan syukur, sumbangan Kel. …, iuran …'
+                  : 'mis. Konsumsi ibadah, bantuan duka Kel. …, alat tulis …'
             }
             onChange={(e) => setDescription(e.target.value)}
           />

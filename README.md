@@ -300,14 +300,22 @@ reach the app (not signed in, not an admin) are not logged either.
   cash book, for the whole congregation (e.g. Pemuda's); it follows the
   sidebar's BIPRA picker. With nothing picked, the tab lists every book's cash
   in, cash out and balance; picking one opens its book for a
-  month (or *Semua bulan*): opening balance, cash in, cash out, closing
-  balance, and every entry with its running balance. *Unduh Excel* saves it as
-  an .xlsx file (real dates and amounts, the opening balance and the period's
-  totals; written by the page itself, no library) and *Unduh CSV* as CSV.
+  month (or *Semua bulan*, month by month): opening balance, cash in, cash
+  out, closing balance, and the month laid out like the paper kas book —
+  **No | Tanggal | Uraian | Penerimaan | Pengeluaran**, the entries of a day
+  under the same **judul** (heading, e.g. *Setoran derma*, or *Derma ibadah
+  minggu 1* + *Kel. …*) as one block with the date and the heading once, then
+  **Jumlah**, **Saldo Bulan Lalu** and **Saldo**. *+ Baris* on a heading adds
+  a line under it. *Unduh Excel* saves the same layout as an .xlsx file, one
+  sheet per month, with Jumlah, Saldo (and Saldo Bulan Lalu, from the sheet
+  before) as formulas (written by the page itself, no library); *Unduh CSV*
+  saves one line per entry with its running balance.
   An entry is **kas masuk** or **kas keluar**: date, amount (whole rupiah) and
   either the **ibadah** it came from (e.g. its offering) or was spent for — of
   that kolom, or for a BIPRA book of a jenis linked to the category, in any
-  kolom — or another source/use told in the **keterangan** (required then).
+  kolom — or another source/use told in the **keterangan** (required then);
+  optionally a **judul** (up to 4 lines) and a **No. bukti** (the receipt:
+  *kwt*, *nota 1*, …).
   The entry keeps the ibadah's name, so it still shows if the schedule entry
   is deleted. **Admins** and the book's **Bendahara** add, change and delete
   entries (each change is in *Log Aktivitas*, category *Kas*). A kolom's kas
@@ -611,7 +619,7 @@ user has proven who they are).
 | GET    | `/api/bipra-categories`                | the BIPRA categories and their rules, in order (public) |
 | GET    | `/api/kas?kolom=` or `?bipra=`         | a kolom's or BIPRA category's cash book: `{kolom, bipraId, name, in, out, balance, entries (oldest first), canEdit}` — for who may read it |
 | GET    | `/api/kas/summary?month=&book=`        | `[{kolom, in, out, count, last, month, monthIn, monthOut}]` for every kolom whose kas the user may read, or with `book=bipra` every BIPRA category's (`bipraId`, `name`); `month` YYYY-MM (the viewer's; default this month in `APP_TIMEZONE`) |
-| POST   | `/api/kas`                             | admin or the book's treasurer: `{kolom` or `bipraId, kind (in\|out), date, amount (rupiah > 0), serviceId ("", an ibadah of that kolom, or of a jenis linked to the category), description (required without serviceId)}` |
+| POST   | `/api/kas`                             | admin or the book's treasurer: `{kolom` or `bipraId, kind (in\|out), date, amount (rupiah > 0), serviceId ("", an ibadah of that kolom, or of a jenis linked to the category), description (required without serviceId), group (heading lines, "\n" between; optional), ref (No. bukti; optional)}` |
 | PUT    | `/api/kas/{id}`                        | same fields (also the treasurer of the book it was in) |
 | DELETE | `/api/kas/{id}`                        | admin or the book's treasurer |
 | POST   | `/api/admin/bipra`                     | admin: `{key, name, kind (main\|flag), color, minAge, maxAge, gender, marital ("", married, unmarried), orMarried}` |

@@ -149,6 +149,13 @@ func (s *Store) UpdateKas(ctx context.Context, e model.KasEntry) (model.KasEntry
 	} else {
 		unset = append(unset, bson.E{Key: "bipraId", Value: ""})
 	}
+	for _, f := range []bson.E{{Key: "group", Value: e.Group}, {Key: "ref", Value: e.Ref}} {
+		if f.Value != "" {
+			fields = append(fields, f)
+		} else {
+			unset = append(unset, bson.E{Key: f.Key, Value: ""})
+		}
+	}
 	if e.ServiceID != nil {
 		fields = append(fields, bson.E{Key: "serviceId", Value: e.ServiceID}, bson.E{Key: "serviceLabel", Value: e.ServiceLabel})
 	} else {
