@@ -54,6 +54,7 @@ fun HomeScreen(
     update: AppRelease?,
     onCategory: (String) -> Unit,
     onMembers: (MemberFilter) -> Unit,
+    onKas: () -> Unit,
     account: String = "",
     onLogout: () -> Unit = {},
 ) {
@@ -189,11 +190,7 @@ fun HomeScreen(
                     if (kasBipra.isNotEmpty()) {
                         KasSection(if (kasBipra.size == 1) "Kas BIPRA ${kasBipra[0].name}" else "Kas BIPRA", kasBipra) { it.name }
                     }
-                    Text(
-                        "Rincian kas ada di halaman Kas versi web.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    OutlinedButton(onClick = onKas) { Text("Buka buku kas") }
                 }
             }
         }
@@ -242,7 +239,7 @@ private fun KasSection(title: String, kas: List<KasSummary>, label: (KasSummary)
 }
 
 @Composable
-private fun KasTile(label: String, value: Long, note: String?, modifier: Modifier) {
+fun KasTile(label: String, value: Long, note: String?, modifier: Modifier) {
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp, modifier = modifier) {
         Column(Modifier.padding(12.dp)) {
             Text(

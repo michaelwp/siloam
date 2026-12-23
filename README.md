@@ -56,7 +56,7 @@ web; a new or reset account first sets its own username and password on a
 *Perbarui Akun* screen, as on the web, with the same password rules shown
 live) it
 shows that user's data, with a kolom picker, an offline cache, notifications,
-and five tabs. *Pengaturan → Keluar* signs out and deletes the data from the
+and up to six tabs. *Pengaturan → Keluar* signs out and deletes the data from the
 phone; when the session ends (expired, or an admin used *Keluarkan*) the app
 returns to the visitor view. The app follows the user's role like the web: a
 *kelola kolom/BIPRA* user or a viewer with choices sees only their koloms'
@@ -85,6 +85,7 @@ server; they still get the update notice, so publish the new APK on
 | HUT | Birthdays month by month (day and month only) |
 | Jemaat | Families and their members, searchable |
 | BIPRA | Members per Kategorial BIPRA category, searchable |
+| Kas | Only for who may read a cash book: the books with their balance, and each one month by month as on the web (judul, entries, Jumlah, Saldo Bulan Lalu, Saldo). Admins and the book's Bendahara add (*+ Kas Masuk*, *+ Kas Keluar*, *+ Baris*), change and delete entries (tap one). Needs a connection: only the totals are kept for offline use |
 
 It also sends **background notifications**:
 
@@ -333,8 +334,8 @@ reach the app (not signed in, not an admin) are not logged either.
 - **Kas on Beranda** (web: a *Kas Kolom* and a *Kas BIPRA* card) and on the
   Android app's Beranda (*💰 Kas*): for each book the user may read, the
   balance and this month's cash in and cash out (the viewer's month) of the
-  kolom and category picked, or of all of them with a line per book. The Android app shows these totals only
-  (cached for offline use); entries are recorded and listed on the web.
+  kolom and category picked, or of all of them with a line per book. The Android app's *Kas* tab
+  opens the books themselves (see *Android app*).
 - **Account lockout:** after **3 wrong passwords in a row** an account is locked
   for **3 minutes** (`MAX_FAILED_LOGINS`, `LOCK_DURATION`; the sign-in page shows
   the current values). During the lock it cannot sign in — not even with the

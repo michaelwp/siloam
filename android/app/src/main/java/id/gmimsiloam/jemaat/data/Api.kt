@@ -21,7 +21,11 @@ class Api(private val baseUrl: String, private val session: String? = null) {
     /** A response: its body, and the new session cookie the server set (on sign-in). */
     class Response(val body: String, val sessionCookie: String?)
 
-    private fun call(method: String, path: String, body: String? = null): Response {
+    /**
+     * [once]: never resent by the connection itself. HttpURLConnection silently repeats a
+     * request whose kept-alive connection broke, also a POST the server already handled.
+     */
+    private fun call(method: String, path: String, body: String? = null, once: Boolean = false): Response {
         val conn = URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
         try {
             conn.requestMethod = method
@@ -34,7 +38,9 @@ class Api(private val baseUrl: String, private val session: String? = null) {
             if (body != null) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                if (once) conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use { it.write(bytes) }
             }
             val code = conn.responseCode
             if (code !in 200..299) {
@@ -62,6 +68,13 @@ class Api(private val baseUrl: String, private val session: String? = null) {
     fun get(path: String): String = call("GET", path).body
 
     fun post(path: String, json: JSONObject? = null): Response = call("POST", path, json?.toString() ?: "{}")
+
+    /** Adds something (once: see [call]). */
+    fun create(path: String, json: JSONObject): Response = call("POST", path, json.toString(), once = true)
+
+    fun put(path: String, json: JSONObject): Response = call("PUT", path, json.toString())
+
+    fun delete(path: String): Response = call("DELETE", path)
 
     /** Fetches everything the app shows (signed in), as the raw JSON bodies. */
     fun fetchAll(): RawData = RawData(

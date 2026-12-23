@@ -3,7 +3,10 @@ package id.gmimsiloam.jemaat.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.materialIcon
 import androidx.compose.material.icons.materialPath
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 
 /**
  * Material's "Cake" icon (Icons.Filled.Cake). It is only in the large
@@ -90,5 +93,18 @@ val Icons.Filled.Logout: ImageVector by lazy {
             verticalLineTo(5.0f)
             close()
         }
+    }
+}
+
+/** Material's "AccountBalanceWallet" icon, also only in material-icons-extended. */
+val Icons.Filled.Wallet: ImageVector by lazy {
+    materialIcon(name = "Filled.AccountBalanceWallet") {
+        addPath(
+            addPathNodes(
+                "M21,18v1c0,1.1 -0.9,2 -2,2H5c-1.11,0 -2,-0.9 -2,-2V5c0,-1.1 0.89,-2 2,-2h14c1.1,0 2,0.9 2,2v1h-9c-1.11,0 -2,0.9 -2,2v8" +
+                    "c0,1.1 0.89,2 2,2h9zM12,16h10V8H12v8zM16,13.5c-0.83,0 -1.5,-0.67 -1.5,-1.5s0.67,-1.5 1.5,-1.5 1.5,0.67 1.5,1.5 -0.67,1.5 -1.5,1.5z",
+            ),
+            fill = SolidColor(Color.Black),
+        )
     }
 }

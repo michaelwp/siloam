@@ -5,11 +5,16 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import id.gmimsiloam.jemaat.data.AppRelease
 import id.gmimsiloam.jemaat.data.DataFilter
+import id.gmimsiloam.jemaat.data.KasBook
+import id.gmimsiloam.jemaat.data.KasEntry
+import id.gmimsiloam.jemaat.data.KasInput
+import id.gmimsiloam.jemaat.data.KasRef
 import id.gmimsiloam.jemaat.data.LoginResult
 import id.gmimsiloam.jemaat.data.NotSignedInException
 import id.gmimsiloam.jemaat.data.PublicStats
 import id.gmimsiloam.jemaat.data.Prefs
 import id.gmimsiloam.jemaat.data.Repository
+import id.gmimsiloam.jemaat.data.ServerMessageException
 import id.gmimsiloam.jemaat.data.Snapshot
 import id.gmimsiloam.jemaat.notify.DailyWorker
 import kotlinx.coroutines.Job
@@ -19,6 +24,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.time.LocalDate
+
+/** The cash book on the Kas tab. */
+data class KasState(
+    val ref: KasRef? = null,
+    val book: KasBook? = null,
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+/** The open form: a new entry ([entry] null) of [book], or a change of one. */
+data class KasForm(
+    val book: KasRef,
+    val kind: String,
+    val entry: KasEntry? = null,
+    /** a new line under a heading already in the book: its day and heading */
+    val date: LocalDate? = null,
+    val group: String = "",
+    /** saving or deleting */
+    val busy: Boolean = false,
+    val error: String? = null,
+)
 
 data class UiState(
     val data: Snapshot? = null,
@@ -41,6 +70,8 @@ data class UiState(
     val loginError: String? = null,
     /** signed in with a temporary password: the username to change it for (see changeCredentials) */
     val mustChange: String? = null,
+    val kas: KasState = KasState(),
+    val kasForm: KasForm? = null,
 )
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -118,6 +149,72 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     },
                 )
             }
+        }
+    }
+
+    private var kasJob: Job? = null
+
+    /** Loads the cash book [ref] (the one shown stays while it is loaded again). */
+    fun loadKas(ref: KasRef) {
+        kasJob?.cancel()
+        _state.update { s -> s.copy(kas = KasState(ref, s.kas.book.takeIf { s.kas.ref == ref }, loading = true)) }
+        kasJob = viewModelScope.launch {
+            val result = runCatching { repo.kasBook(ref) }
+            ensureActive() // another book was opened, or signed out
+            result.fold(
+                onSuccess = { b -> _state.update { it.copy(kas = KasState(ref, b)) } },
+                onFailure = { e ->
+                    if (e is NotSignedInException) refresh(restart = true) // ends the session here too
+                    // no longer allowed (an admin changed the role): the book goes; else it stays, with the error
+                    _state.update { s ->
+                        val keep = s.kas.book.takeIf { e !is ServerMessageException }
+                        s.copy(kas = KasState(ref, keep, error = (e as? ServerMessageException)?.message ?: "Tidak dapat terhubung ke server"))
+                    }
+                },
+            )
+        }
+    }
+
+    fun openKasForm(form: KasForm) = _state.update { it.copy(kasForm = form) }
+
+    /** Not while saving: the answer is still to come. */
+    fun closeKasForm() = _state.update { if (it.kasForm?.busy == true) it else it.copy(kasForm = null) }
+
+    fun saveKas(input: KasInput) {
+        val id = _state.value.kasForm?.entry?.id
+        changeKas(adding = id == null) { repo.saveKas(id, input) }
+    }
+
+    fun deleteKas(entry: KasEntry) = changeKas(adding = false) { repo.deleteKas(entry.id) }
+
+    /** Runs [change] for the open form; done: closes it and loads the book and the totals again. */
+    private fun changeKas(adding: Boolean, change: suspend () -> Unit) {
+        val form = _state.value.kasForm ?: return
+        if (form.busy) return
+        _state.update { it.copy(kasForm = form.copy(busy = true, error = null)) }
+        viewModelScope.launch {
+            val e = runCatching { change() }.exceptionOrNull()
+            // signed out meanwhile (the form is gone)
+            if (_state.value.kasForm == null) return@launch
+            if (e is NotSignedInException) {
+                _state.update { it.copy(kasForm = null) }
+                refresh(restart = true)
+                return@launch
+            }
+            val message = when (e) {
+                null -> null
+                is ServerMessageException -> e.message
+                is UnknownHostException, is ConnectException -> "Tidak dapat terhubung ke server. Belum tersimpan; coba lagi."
+                // sent, but no answer: a new entry saved again would be in the book twice
+                else -> if (adding) {
+                    "Koneksi terputus sebelum server menjawab. Catatan ini mungkin sudah tersimpan: tekan Batal dan periksa buku kas sebelum mencatatnya lagi."
+                } else {
+                    "Koneksi terputus sebelum server menjawab. Coba lagi."
+                }
+            }
+            _state.update { it.copy(kasForm = if (message == null) null else form.copy(busy = false, error = message)) }
+            loadKas(form.book)
+            if (message == null) refresh(restart = true) // the totals (Beranda, the list of books)
         }
     }
 
@@ -225,6 +322,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Back to the visitor view: no data, no notifications (queued reminders dropped). */
     private fun signedOut(message: String?) {
         refreshJob?.cancel()
+        kasJob?.cancel()
+        _state.update { it.copy(kas = KasState(), kasForm = null) }
         _state.update { it.copy(signedIn = false, account = "", data = null, refreshing = false, error = message) }
         DailyWorker.rescheduleReminders(getApplication())
         refresh(restart = true)

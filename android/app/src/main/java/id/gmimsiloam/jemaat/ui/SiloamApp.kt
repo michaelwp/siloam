@@ -75,6 +75,7 @@ enum class Tab(val key: String, val label: String, val icon: ImageVector) {
     Birthdays("birthdays", "HUT", Icons.Filled.Cake),
     Members("members", "Jemaat", Icons.Filled.Person),
     Bipra("bipra", "BIPRA", Icons.AutoMirrored.Filled.List),
+    Kas("kas", "Kas", Icons.Filled.Wallet),
 }
 
 @Composable
@@ -151,6 +152,20 @@ fun SiloamApp(requestedTab: String?, onTabHandled: () -> Unit, vm: AppViewModel 
         return
     }
 
+    state.kasForm?.let { form ->
+        state.data?.let { data ->
+            KasFormScreen(form, data, state.kas.book?.entries.orEmpty(), onSave = vm::saveKas, onDelete = vm::deleteKas, onClose = vm::closeKasForm)
+            return
+        }
+    }
+
+    // the tabs this user has: a BIPRA-only user has no family pages, so no BIPRA tab (as on
+    // the web); Kas only for who may read a cash book
+    val hasKas = state.data?.let { it.kas.isNotEmpty() || it.kasBipra.isNotEmpty() } == true
+    val tabs = Tab.entries.filterNot {
+        (it == Tab.Bipra && state.data?.scope?.bipraOnly == true) || (it == Tab.Kas && !hasKas)
+    }
+
     Scaffold(
         topBar = {
             Column {
@@ -174,14 +189,16 @@ fun SiloamApp(requestedTab: String?, onTabHandled: () -> Unit, vm: AppViewModel 
         },
         bottomBar = {
             NavigationBar {
-                // a BIPRA-only user has no family pages: no BIPRA tab (as on the web)
-                Tab.entries.filterNot { it == Tab.Bipra && state.data?.scope?.bipraOnly == true }.forEach { t ->
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.label) },
-                    )
+                // a row of its own: without the bar's gaps between items, six tabs fit
+                Row(Modifier.weight(1f)) {
+                    tabs.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = null) },
+                            label = { Text(t.label, maxLines = 1, softWrap = false) }, // up to six tabs
+                        )
+                    }
                 }
             }
         },
@@ -200,7 +217,7 @@ fun SiloamApp(requestedTab: String?, onTabHandled: () -> Unit, vm: AppViewModel 
                 else -> Box(Modifier.fillMaxSize()) {
                     // a BIPRA-only user has no BIPRA tab: a category tap opens the Jemaat tab
                     val bipraTab = !data.scope.bipraOnly
-                    val shown = if (tab == Tab.Bipra && !bipraTab) Tab.Home else tab
+                    val shown = if (tab in tabs) tab else Tab.Home
                     tabState.SaveableStateProvider(shown.key) {
                         when (shown) {
                             Tab.Home -> HomeScreen(
@@ -219,6 +236,7 @@ fun SiloamApp(requestedTab: String?, onTabHandled: () -> Unit, vm: AppViewModel 
                                     membersOpened++
                                     tab = Tab.Members
                                 },
+                                onKas = { tab = Tab.Kas },
                                 account = state.account,
                                 onLogout = { confirmLogout = true },
                             )
@@ -226,6 +244,7 @@ fun SiloamApp(requestedTab: String?, onTabHandled: () -> Unit, vm: AppViewModel 
                             Tab.Birthdays -> BirthdaysScreen(data, filter)
                             Tab.Members -> MembersScreen(data, filter, MemberFilter.decode(members), membersOpened, onMemberFilter = { members = it.encode() })
                             Tab.Bipra -> BipraScreen(data, filter, category, onCategory = { category = it })
+                            Tab.Kas -> KasScreen(data, filter, state.kas, onLoad = vm::loadKas, onForm = vm::openKasForm)
                         }
                     }
                 }

@@ -190,6 +190,22 @@ class Repository(private val context: Context) {
         snapshot
     }
 
+    /** A cash book, always from the server (not kept for offline use; the totals are, see [refresh]). */
+    suspend fun kasBook(ref: KasRef): KasBook = withContext(Dispatchers.IO) {
+        parseKasBook(api().get("/api/kas?${ref.query}"))
+    }
+
+    /** Adds an entry, or replaces the content of entry [id]. */
+    suspend fun saveKas(id: String?, input: KasInput) = withContext(Dispatchers.IO) {
+        if (id == null) api().create("/api/kas", input.toJson()) else api().put("/api/kas/$id", input.toJson())
+        Unit
+    }
+
+    suspend fun deleteKas(id: String) = withContext(Dispatchers.IO) {
+        api().delete("/api/kas/$id")
+        Unit
+    }
+
     /**
      * Asks the server for the newest app release and remembers it. A failed
      * check keeps what the last one found; a server without a configured
