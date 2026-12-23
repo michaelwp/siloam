@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { versionApi } from './api'
-import { bipraOnly, limited, managesAll, roleLabel, useAuth } from './auth'
+import { bipraOnly, isAdminUser, limited, managesAll, roleLabel, useAuth } from './auth'
 import { AuthProvider } from './AuthProvider'
 import { DailyNotice } from './components/DailyNotice'
 import { ThemeToggle } from './components/ThemeToggle'
@@ -83,7 +83,7 @@ function RequireUser({ children, admin, all }: { children: ReactNode; admin?: bo
   const { user } = useAuth()
   const location = useLocation()
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
-  if (admin && user.role !== 'admin') return <Navigate to="/" replace />
+  if (admin && !isAdminUser(user)) return <Navigate to="/" replace />
   // koloms and jenis ibadah: not for a scoped user
   if (all && !managesAll(user)) return <Navigate to="/" replace />
   return <>{children}</>
@@ -94,7 +94,7 @@ function Shell() {
   const { categories } = useData()
   const navigate = useNavigate()
   const location = useLocation()
-  const isAdmin = user?.role === 'admin'
+  const isAdmin = isAdminUser(user)
 
   return (
     <div className="layout">

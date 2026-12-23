@@ -178,16 +178,16 @@ func adminOnly(path string) bool {
 func kasPath(path string) bool { return path == "/api/kas" || strings.HasPrefix(path, "/api/kas/") }
 
 // mayChange reports whether u may write to path at all (the API checks the
-// data): a viewer changes nothing but their own account (sign-in, password,
+// data): who is only a viewer changes nothing but their own account (sign-in, password,
 // passkeys), a treasurer also the kas (of their koloms).
 func mayChange(u *model.User, path string) bool {
 	switch {
 	case strings.HasPrefix(path, "/api/auth/"):
 		return true
-	case u.IsTreasurer():
-		return kasPath(path)
+	case u.ChangesData():
+		return true
 	default:
-		return !u.IsViewer()
+		return u.IsTreasurer() && kasPath(path)
 	}
 }
 

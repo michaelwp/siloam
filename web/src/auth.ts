@@ -1,6 +1,6 @@
 import { browserSupportsWebAuthn, startAuthentication, startRegistration, WebAuthnError } from '@simplewebauthn/browser'
 import { createContext, useContext, useMemo } from 'react'
-import { authApi, type BipraCategory, type Role, type Service, type User, type WorshipType } from './api'
+import { authApi, type BipraCategory, type Grant, type Role, type Roles, type Service, type User, type WorshipType } from './api'
 import { useData } from './data'
 
 export type Auth = {
@@ -28,68 +28,88 @@ export const ROLE_LABELS: Record<Role, string> = {
   treasurer: 'Bendahara',
 }
 
-/** Roles limited to some koloms and/or BIPRA categories (a treasurer: koloms). */
-function hasScope(u: Pick<User, 'role'> | null) {
-  return u?.role === 'scoped' || u?.role === 'viewer' || u?.role === 'treasurer'
+/** All of a user's roles. They add up, but each keeps its own koloms and categories. */
+export function rolesOf(u: Roles | null): Grant[] {
+  return u ? [{ role: u.role, koloms: u.koloms, bipraIds: u.bipraIds }, ...(u.moreRoles ?? [])] : []
 }
 
-/** A viewer or treasurer changes no jemaat data (a treasurer only their koloms' kas). */
-export function readsOnly(u: Pick<User, 'role'> | null) {
-  return u?.role === 'viewer' || u?.role === 'treasurer'
+function hasRole(u: Roles | null, role: Role) {
+  return rolesOf(u).some((g) => g.role === role)
+}
+
+export function isAdminUser(u: Roles | null) {
+  return hasRole(u, 'admin')
+}
+
+/** Whether role is limited to some koloms and/or BIPRA categories. */
+export function hasScope(role: Role) {
+  return role === 'scoped' || role === 'viewer' || role === 'treasurer'
+}
+
+/** The koloms of the user's roles (of one role, if given), sorted. */
+export function ownKoloms(u: Roles | null, role?: Role): number[] {
+  const ks = rolesOf(u).flatMap((g) => (hasScope(g.role) && (!role || g.role === role) ? (g.koloms ?? []) : []))
+  return [...new Set(ks)].toSorted((a, b) => a - b)
+}
+
+/** The ids of the BIPRA categories of the user's roles (of one role, if given). */
+export function ownBipraIds(u: Roles | null, role?: Role): string[] {
+  const ids = rolesOf(u).flatMap((g) => (hasScope(g.role) && (!role || g.role === role) ? (g.bipraIds ?? []) : []))
+  return [...new Set(ids)]
 }
 
 /** Whether u may add, change and remove the kas of kolom k: admins, and that kolom's treasurers. */
-export function managesKas(u: Pick<User, 'role' | 'koloms'> | null, k: number) {
-  return u?.role === 'admin' || (u?.role === 'treasurer' && ownKoloms(u).includes(k))
+export function managesKas(u: Roles | null, k: number) {
+  return hasRole(u, 'admin') || ownKoloms(u, 'treasurer').includes(k)
 }
 
 /** Whether u may add, change and remove the kas of BIPRA category id: admins, and that category's treasurers. */
-export function managesBipraKas(u: Pick<User, 'role' | 'bipraIds'> | null, id: string) {
-  return u?.role === 'admin' || (u?.role === 'treasurer' && ownBipraIds(u).includes(id))
+export function managesBipraKas(u: Roles | null, id: string) {
+  return hasRole(u, 'admin') || ownBipraIds(u, 'treasurer').includes(id)
 }
 
-/** The koloms a scoped user manages, a viewer sees, or a treasurer keeps the kas of (others: none). */
-export function ownKoloms(u: Pick<User, 'role' | 'koloms'> | null): number[] {
-  return hasScope(u) ? (u?.koloms ?? []) : []
-}
-
-/** The ids of the BIPRA categories a scoped user manages, or a viewer sees. */
-export function ownBipraIds(u: Pick<User, 'role' | 'bipraIds'> | null): string[] {
-  return hasScope(u) ? (u?.bipraIds ?? []) : []
+/** Whether u sees the whole congregation's data: admins, regular users, and viewers with no choices. */
+function seesAll(u: Roles | null) {
+  return managesAll(u) || rolesOf(u).some((g) => g.role === 'viewer' && !g.koloms?.length && !g.bipraIds?.length)
 }
 
 /**
- * A scoped user or viewer limited to some koloms and/or BIPRA categories
- * (not a viewer of everything). Their data is their koloms' plus their
- * categories' members (in every kolom); see DataProvider.
+ * A user whose roles are all limited to some koloms and/or BIPRA categories.
+ * Their data is their koloms' plus their categories' members (in every
+ * kolom), of all their roles together; see DataProvider.
  */
-export function limited(u: Pick<User, 'role' | 'koloms' | 'bipraIds'> | null) {
-  return hasScope(u) && (ownKoloms(u).length > 0 || ownBipraIds(u).length > 0)
+export function limited(u: Roles | null) {
+  return !seesAll(u) && (ownKoloms(u).length > 0 || ownBipraIds(u).length > 0)
 }
 
 /**
- * A scoped user or viewer with BIPRA categories and no koloms: they see only
- * their categories' members and services, no family pages, and change only
- * those services.
+ * A limited user with BIPRA categories and no koloms: they see only their
+ * categories' members and services, and no family pages.
  */
-export function bipraOnly(u: Pick<User, 'role' | 'koloms' | 'bipraIds'> | null) {
-  return hasScope(u) && !ownKoloms(u).length && ownBipraIds(u).length > 0
+export function bipraOnly(u: Roles | null) {
+  return limited(u) && !ownKoloms(u).length
 }
 
-/** "Admin", "Pengguna", "Kelola Kolom 3, 5", "Kelola Kolom 3 · BIPRA Pemuda, Remaja", "Lihat Kolom 3", "Hanya lihat", "Bendahara Kolom 3" */
-export function roleLabel(u: Pick<User, 'role' | 'koloms' | 'bipraIds'>, categories: BipraCategory[] = []) {
-  if (!hasScope(u)) return ROLE_LABELS[u.role]
+/** "Admin", "Pengguna", "Kelola Kolom 3 · BIPRA Pemuda, Remaja", "Lihat Kolom 3", "Hanya lihat", "Bendahara Kolom 3" */
+export function grantLabel(g: Grant, categories: BipraCategory[] = []) {
+  if (!hasScope(g.role)) return ROLE_LABELS[g.role]
   const parts: string[] = []
-  const ks = ownKoloms(u)
-  if (ks.length) parts.push(`Kolom ${ks.join(', ')}`)
-  const ids = ownBipraIds(u)
+  if (g.koloms?.length) parts.push(`Kolom ${g.koloms.join(', ')}`)
+  const ids = g.bipraIds ?? []
   if (ids.length) {
     const names = categories.filter((c) => ids.includes(c.id)).map((c) => c.name)
     parts.push(`BIPRA ${names.join(', ')}`.trim())
   }
-  if (u.role === 'viewer') return parts.length ? `Lihat ${parts.join(' · ')}` : 'Hanya lihat'
-  if (u.role === 'treasurer') return `Bendahara ${parts.join(' · ')}`.trim()
+  if (g.role === 'viewer') return parts.length ? `Lihat ${parts.join(' · ')}` : 'Hanya lihat'
+  if (g.role === 'treasurer') return `Bendahara ${parts.join(' · ')}`.trim()
   return parts.length ? `Kelola ${parts.join(' · ')}` : ROLE_LABELS.scoped
+}
+
+/** Every role: "Kelola Kolom 3 + Bendahara Kolom 5" */
+export function roleLabel(u: Roles, categories: BipraCategory[] = []) {
+  return rolesOf(u)
+    .map((g) => grantLabel(g, categories))
+    .join(' + ')
 }
 
 /**
@@ -117,17 +137,17 @@ export function managesService(u: User | null, s: Pick<Service, 'kolom' | 'typeI
 
 /** Whether a scoped user may change services of jenis t in every kolom (linked to one of their categories). */
 export function managesType(u: User | null, t: Pick<WorshipType, 'bipraId'> | undefined) {
-  return u?.role === 'scoped' && !!t?.bipraId && ownBipraIds(u).includes(t.bipraId)
+  return !!t?.bipraId && ownBipraIds(u, 'scoped').includes(t.bipraId)
 }
 
 /** Admins and regular users change every kolom's data, the koloms and the jenis ibadah. */
-export function managesAll(u: User | null) {
-  return !!u && (u.role === 'admin' || u.role === 'user')
+export function managesAll(u: Roles | null) {
+  return hasRole(u, 'admin') || hasRole(u, 'user')
 }
 
 /** Whether u may change the data of kolom k (families, members, every service there); a scoped user only their own. */
 export function managesKolom(u: User | null, k: number) {
-  return managesAll(u) || (u?.role === 'scoped' && ownKoloms(u).includes(k))
+  return managesAll(u) || ownKoloms(u, 'scoped').includes(k)
 }
 
 /**
@@ -140,31 +160,32 @@ export function useFullView() {
   const { view } = useData()
   const { user } = useAuth()
   if (view !== 'full') return false
-  return !hasScope(user) || readsOnly(user) || limited(user)
+  return seesAll(user) || limited(user)
 }
 
 /**
  * Data can be changed only when signed in AND the loaded data is the full
  * view, so an edit form is never filled from redacted (blank) fields. A
  * scoped user changes families and members while viewing one of their koloms
- * (or all of them, if they have no categories: then nothing else shows).
+ * (or all of their data, if it is only of koloms they manage).
  */
 export function useCanEdit() {
   const { user } = useAuth()
   const { kolom } = useData()
   const full = useFullView()
-  if (!user || user.mustChangePassword || !full || readsOnly(user)) return false
-  if (!hasScope(user)) return true
-  if (!ownKoloms(user).length) return false
-  return kolom !== null ? ownKoloms(user).includes(kolom) : !ownBipraIds(user).length
+  if (!user || user.mustChangePassword || !full) return false
+  if (managesAll(user)) return true
+  if (kolom !== null) return managesKolom(user, kolom)
+  return limited(user) && !ownBipraIds(user).length && ownKoloms(user).every((k) => managesKolom(user, k))
 }
 
 /** Whether the user may add services at all (each one is then checked with managesService). */
 export function useCanAddServices() {
   const { user } = useAuth()
   const full = useFullView()
-  if (!user || user.mustChangePassword || readsOnly(user)) return false
-  return ownBipraIds(user).length > 0 || full
+  if (!user || user.mustChangePassword) return false
+  if (ownBipraIds(user, 'scoped').length) return true
+  return full && (managesAll(user) || ownKoloms(user, 'scoped').length > 0)
 }
 
 /** Passkeys need WebAuthn and a secure context (HTTPS or localhost). */

@@ -542,11 +542,11 @@ func dataView(w http.ResponseWriter, r *http.Request) bool {
 	return full
 }
 
-// ownBipra is the categories of a scoped user or viewer (they see their
+// ownBipra is the categories in the roles of the user (they see their
 // members' private data in every kolom), or nil.
 func ownBipra(r *http.Request, rules model.BipraRules) []model.BipraCategory {
 	u := auth.CurrentUser(r)
-	if u == nil || !model.HasScope(u.Role) || len(u.BipraIDs) == 0 {
+	if u == nil {
 		return nil
 	}
 	var out []model.BipraCategory

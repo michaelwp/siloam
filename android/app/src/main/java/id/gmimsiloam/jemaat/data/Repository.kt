@@ -208,22 +208,8 @@ class Repository(private val context: Context) {
     suspend fun refreshOrCached(): Snapshot? = runCatching { refresh() }.getOrElse { cached() }
 }
 
-/** "Admin", "Pengguna", "Kelola Kolom 3, 5 · BIPRA (2)", "Hanya lihat", "Bendahara Kolom 3", as on the web (category names are not known yet). */
-private fun roleLabel(user: JSONObject): String {
-    val koloms = user.optJSONArray("koloms")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
-    val bipras = user.optJSONArray("bipraIds")?.length() ?: 0
-    val parts = listOfNotNull(
-        koloms.takeIf { it.isNotEmpty() }?.let { "Kolom " + it.joinToString(", ") },
-        bipras.takeIf { it > 0 }?.let { "BIPRA ($it)" },
-    )
-    return when (user.optString("role")) {
-        "admin" -> "Admin"
-        "user" -> "Pengguna"
-        "viewer" -> if (parts.isEmpty()) "Hanya lihat" else "Lihat " + parts.joinToString(" · ")
-        "treasurer" -> ("Bendahara " + parts.joinToString(" · ")).trim()
-        else -> "Kelola " + parts.joinToString(" · ")
-    }
-}
+/** Every role, as on the web: "Kelola Kolom 3 + Bendahara Kolom 5". */
+private fun roleLabel(user: JSONObject): String = Grant.allOf(user).joinToString(" + ") { it.label }
 
 /** What a sign-in led to. */
 sealed interface LoginResult {

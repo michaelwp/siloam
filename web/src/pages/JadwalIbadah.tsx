@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { authApi, scheduleApi, serviceToInput, type Member, type Service, type ServiceInput, type WorshipType } from '../api'
-import { bipraOnly, managesAll, managesKolom, managesService, managesType, useAuth, useCanAddServices } from '../auth'
+import { managesAll, managesKolom, managesService, managesType, ownKoloms, useAuth, useCanAddServices } from '../auth'
 import { KolomField } from '../components/forms'
 import { MonthGrid, MonthNav } from '../components/calendar'
 import { ConfirmDelete, Field, FormShell, Modal, Status } from '../components/ui'
@@ -481,9 +481,10 @@ function ServiceForm({
 }) {
   const { kolom, allFamilies, allMembers } = useData()
   const { user } = useAuth()
-  // with koloms: every jenis (in their koloms); a BIPRA-only user: only their
-  // categories' jenis
-  const choices = bipraOnly(user) ? types.filter((t) => managesType(user, t)) : types
+  // who manages koloms: every jenis (in their koloms); others: only the jenis
+  // of the categories they manage
+  const anyType = managesAll(user) || ownKoloms(user, 'scoped').length > 0
+  const choices = anyType ? types : types.filter((t) => managesType(user, t))
   const [s, setS] = useState<ServiceInput>(
     service
       ? serviceToInput(service)
@@ -532,7 +533,7 @@ function ServiceForm({
             ))}
           </select>
         </Field>
-        {bipraOnly(user) && !choices.length && (
+        {!anyType && !choices.length && (
           <p className="wide form-error flush">
             Belum ada jenis ibadah yang terhubung ke kategori BIPRA Anda. Minta admin menghubungkannya di Jenis Ibadah.
           </p>

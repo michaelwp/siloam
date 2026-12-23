@@ -182,14 +182,15 @@ type LoginStats struct {
 }
 
 type ActiveUser struct {
-	UserID   bson.ObjectID   `json:"userId"`
-	Username string          `json:"username"`
-	Role     string          `json:"role"`
-	Koloms   []int           `json:"koloms,omitempty"`
-	BipraIDs []bson.ObjectID `json:"bipraIds,omitempty"`
-	Web      int             `json:"web"`     // signed-in browsers
-	Android  int             `json:"android"` // signed-in phones
-	Since    time.Time       `json:"since"`   // the newest of those sign-ins
+	UserID    bson.ObjectID   `json:"userId"`
+	Username  string          `json:"username"`
+	Role      string          `json:"role"`
+	Koloms    []int           `json:"koloms,omitempty"`
+	BipraIDs  []bson.ObjectID `json:"bipraIds,omitempty"`
+	MoreRoles []model.Grant   `json:"moreRoles,omitempty"`
+	Web       int             `json:"web"`     // signed-in browsers
+	Android   int             `json:"android"` // signed-in phones
+	Since     time.Time       `json:"since"`   // the newest of those sign-ins
 }
 
 // loginStats: GET /api/admin/logins?from=&to= — the page sends the viewer's
@@ -263,7 +264,7 @@ func (a *API) loginStats(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			i = len(out.Active)
 			idx[u.ID] = i
-			out.Active = append(out.Active, ActiveUser{UserID: u.ID, Username: u.Username, Role: u.Role, Koloms: u.Koloms, BipraIDs: u.BipraIDs, Since: s.CreatedAt})
+			out.Active = append(out.Active, ActiveUser{UserID: u.ID, Username: u.Username, Role: u.Role, Koloms: u.Koloms, BipraIDs: u.BipraIDs, MoreRoles: u.MoreRoles, Since: s.CreatedAt})
 		}
 		if s.Source == model.LoginAndroid {
 			out.Active[i].Android++

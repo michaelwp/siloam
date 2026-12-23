@@ -1,5 +1,41 @@
 package id.gmimsiloam.jemaat.data
 
+/** One of a user's roles, with the koloms and BIPRA categories it is limited to. */
+data class Grant(val role: String, val koloms: List<Int>, val bipraIds: List<String>) {
+    /** admins, regular users, and viewers with no choices */
+    val seesAll get() = role !in setOf("scoped", "viewer", "treasurer") ||
+        (role == "viewer" && koloms.isEmpty() && bipraIds.isEmpty())
+
+    /** "Admin", "Pengguna", "Kelola Kolom 3, 5 · BIPRA (2)", "Hanya lihat", "Bendahara Kolom 3", as on the web (category names are not known yet). */
+    val label: String get() {
+        val parts = listOfNotNull(
+            koloms.takeIf { it.isNotEmpty() }?.let { "Kolom " + it.joinToString(", ") },
+            bipraIds.size.takeIf { it > 0 }?.let { "BIPRA ($it)" },
+        ).joinToString(" · ")
+        return when (role) {
+            "admin" -> "Admin"
+            "user" -> "Pengguna"
+            "viewer" -> if (parts.isEmpty()) "Hanya lihat" else "Lihat $parts"
+            "treasurer" -> "Bendahara $parts".trim()
+            else -> "Kelola $parts".trim()
+        }
+    }
+
+    companion object {
+        /** Every role in a user's JSON: role/koloms/bipraIds, then moreRoles. */
+        fun allOf(user: org.json.JSONObject): List<Grant> {
+            val more = user.optJSONArray("moreRoles")
+            return listOf(of(user)) + (0 until (more?.length() ?: 0)).mapNotNull { more?.optJSONObject(it)?.let(::of) }
+        }
+
+        private fun of(o: org.json.JSONObject): Grant {
+            val ks = o.optJSONArray("koloms")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
+            val bs = o.optJSONArray("bipraIds")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+            return Grant(o.optString("role"), ks.filter { it > 0 }, bs.filter { it.isNotEmpty() })
+        }
+    }
+}
+
 /**
  * What a signed-in user may see, as on the web: admins and regular users (and
  * a viewer with no choices) everything; a user limited to some koloms and/or
@@ -13,12 +49,14 @@ data class Scope(val koloms: List<Int> = emptyList(), val bipraIds: List<String>
     companion object {
         val none = Scope()
 
-        /** From the signed-in user's JSON (role, koloms, bipraIds). */
+        /**
+         * From the signed-in user's JSON: the koloms and categories of all of
+         * their roles together, unless one of the roles sees everything.
+         */
         fun of(user: org.json.JSONObject): Scope {
-            if (user.optString("role") !in setOf("scoped", "viewer", "treasurer")) return none
-            val ks = user.optJSONArray("koloms")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList()
-            val bs = user.optJSONArray("bipraIds")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-            return Scope(ks.filter { it > 0 }.sorted(), bs.filter { it.isNotEmpty() })
+            val grants = Grant.allOf(user)
+            if (grants.any { it.seesAll }) return none
+            return Scope(grants.flatMap { it.koloms }.distinct().sorted(), grants.flatMap { it.bipraIds }.distinct())
         }
 
         /** As stored in [Prefs] ("3,5|id1,id2"). */

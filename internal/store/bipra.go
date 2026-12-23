@@ -127,7 +127,7 @@ func (s *Store) UpdateBipra(ctx context.Context, c model.BipraCategory) (model.B
 // DeleteBipra removes a category no user is assigned to; jenis ibadah
 // linked to it lose the link.
 func (s *Store) DeleteBipra(ctx context.Context, id bson.ObjectID) error {
-	n, err := s.users.CountDocuments(ctx, bson.D{{Key: "role", Value: bson.D{{Key: "$in", Value: bson.A{model.RoleScoped, model.RoleViewer, model.RoleTreasurer}}}}, {Key: "bipraIds", Value: id}})
+	n, err := s.users.CountDocuments(ctx, usersWith("bipraIds", id))
 	if err != nil {
 		return err
 	}

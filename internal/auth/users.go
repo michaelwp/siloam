@@ -70,6 +70,33 @@ func (s *Service) roleScope(r *http.Request, role string, koloms []int, bipras [
 	return ks, ids, nil
 }
 
+// roleInput is one role as the admin page sends it.
+type roleInput struct {
+	Role     string   `json:"role"`
+	Koloms   []int    `json:"koloms"`   // for the roles limited to some (model.HasScope)
+	BipraIDs []string `json:"bipraIds"` // likewise
+}
+
+// rolesInput is a user's roles: one, and any more.
+type rolesInput struct {
+	roleInput
+	MoreRoles []roleInput `json:"moreRoles"`
+}
+
+// grants checks the roles (each with roleScope, and together with
+// model.SortGrants) and puts them in order.
+func (s *Service) grants(r *http.Request, in rolesInput) ([]model.Grant, error) {
+	var gs []model.Grant
+	for _, ri := range append([]roleInput{in.roleInput}, in.MoreRoles...) {
+		koloms, bipras, err := s.roleScope(r, ri.Role, ri.Koloms, ri.BipraIDs)
+		if err != nil {
+			return nil, err
+		}
+		gs = append(gs, model.Grant{Role: ri.Role, Koloms: koloms, BipraIDs: bipras})
+	}
+	return gs, model.SortGrants(gs)
+}
+
 func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.store.ListUsers(r.Context())
 	if err != nil {
@@ -83,11 +110,9 @@ func (s *Service) listUsers(w http.ResponseWriter, r *http.Request) {
 // on first sign-in.
 func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Username string   `json:"username"`
-		Password string   `json:"password"`
-		Role     string   `json:"role"`
-		Koloms   []int    `json:"koloms"`   // for the "scoped" and "viewer" roles
-		BipraIDs []string `json:"bipraIds"` // for the "scoped" and "viewer" roles
+		Username string `json:"username"`
+		Password string `json:"password"`
+		rolesInput
 	}
 	if !httpx.Decode(w, r, &in) {
 		return
@@ -104,7 +129,7 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	if in.Role == "" {
 		in.Role = model.RoleUser
 	}
-	koloms, bipras, err := s.roleScope(r, in.Role, in.Koloms, in.BipraIDs)
+	gs, err := s.grants(r, in.rolesInput)
 	if err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, err.Error())
 		return
@@ -117,12 +142,10 @@ func (s *Service) createUser(w http.ResponseWriter, r *http.Request) {
 	u := &model.User{
 		Username:           username,
 		PasswordHash:       hash,
-		Role:               in.Role,
-		Koloms:             koloms,
-		BipraIDs:           bipras,
 		MustChangePassword: true,
 		WebAuthnID:         randomBytes(32),
 	}
+	u.SetGrants(gs)
 	if err := s.store.CreateUser(r.Context(), u); err != nil {
 		writeUserError(w, err)
 		return
@@ -144,14 +167,12 @@ func (s *Service) targetUser(w http.ResponseWriter, r *http.Request) (*model.Use
 	return u, true
 }
 
-// updateUser changes username and/or role (and a scoped user's koloms and
-// categories).
+// updateUser changes username and/or roles (all of them, each with its
+// koloms and categories).
 func (s *Service) updateUser(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Username string   `json:"username"`
-		Role     string   `json:"role"`
-		Koloms   []int    `json:"koloms"`
-		BipraIDs []string `json:"bipraIds"`
+		Username string `json:"username"`
+		rolesInput
 	}
 	if !httpx.Decode(w, r, &in) {
 		return
@@ -174,17 +195,17 @@ func (s *Service) updateUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.Role != "" {
-		koloms, bipras, err := s.roleScope(r, in.Role, in.Koloms, in.BipraIDs)
+		gs, err := s.grants(r, in.rolesInput)
 		if err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if in.Role != u.Role || !slices.Equal(koloms, u.Koloms) || !slices.Equal(bipras, u.BipraIDs) {
+		if !slices.EqualFunc(gs, u.Grants(), model.Grant.Equal) {
 			if u.ID == current(r).user.ID {
 				httpx.WriteError(w, http.StatusBadRequest, "tidak dapat mengubah role akun sendiri")
 				return
 			}
-			if u, err = s.store.SetRole(r.Context(), u.ID, in.Role, koloms, bipras); err != nil {
+			if u, err = s.store.SetRole(r.Context(), u.ID, gs[0].Role, gs[0].Koloms, gs[0].BipraIDs, gs[1:]...); err != nil {
 				writeUserError(w, err)
 				return
 			}

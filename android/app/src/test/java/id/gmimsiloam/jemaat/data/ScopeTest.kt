@@ -57,4 +57,21 @@ class ScopeTest {
         assertEquals(Scope(listOf(3, 5), listOf("a")), Scope.decode(Scope(listOf(3, 5), listOf("a")).encode()))
         assertEquals(Scope.none, Scope.decode(""))
     }
+
+    @Test
+    fun severalRoles() {
+        fun of(json: String) = Scope.of(org.json.JSONObject(json))
+        // each role's koloms and categories together
+        assertEquals(
+            Scope(listOf(3, 5), listOf("p")),
+            of("""{"role":"scoped","koloms":[5],"moreRoles":[{"role":"treasurer","koloms":[3,5],"bipraIds":["p"]}]}"""),
+        )
+        // one role that sees everything is enough
+        assertEquals(Scope.none, of("""{"role":"user","moreRoles":[{"role":"treasurer","koloms":[3]}]}"""))
+        assertEquals(Scope.none, of("""{"role":"scoped","koloms":[3],"moreRoles":[{"role":"viewer"}]}"""))
+        // a single role, as before
+        assertEquals(Scope(listOf(3)), of("""{"role":"viewer","koloms":[3]}"""))
+        val both = org.json.JSONObject("""{"role":"scoped","koloms":[3],"moreRoles":[{"role":"treasurer","koloms":[5]}]}""")
+        assertEquals("Kelola Kolom 3 + Bendahara Kolom 5", Grant.allOf(both).joinToString(" + ") { it.label })
+    }
 }

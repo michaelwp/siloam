@@ -65,6 +65,18 @@ func (s *Store) MigrateUserScopes(ctx context.Context) error {
 	return nil
 }
 
+// usersWith matches the users who have v in one of their roles' lists
+// (field: "koloms" or "bipraIds").
+func usersWith(field string, v any) bson.D {
+	return bson.D{{Key: "$or", Value: bson.A{
+		bson.D{
+			{Key: "role", Value: bson.D{{Key: "$in", Value: bson.A{model.RoleScoped, model.RoleViewer, model.RoleTreasurer}}}},
+			{Key: field, Value: v},
+		},
+		bson.D{{Key: "moreRoles." + field, Value: v}},
+	}}}
+}
+
 func (s *Store) CountUsers(ctx context.Context, filter bson.D) (int64, error) {
 	if filter == nil {
 		filter = bson.D{}
@@ -177,7 +189,7 @@ func (s *Store) RecordLogin(ctx context.Context, id bson.ObjectID, now time.Time
 		return nil, err
 	}
 	_, err = s.logins().InsertOne(ctx, model.Login{
-		UserID: u.ID, Username: u.Username, Role: u.Role, Koloms: u.Koloms, BipraIDs: u.BipraIDs, Source: source, At: now,
+		UserID: u.ID, Username: u.Username, Role: u.Role, Koloms: u.Koloms, BipraIDs: u.BipraIDs, MoreRoles: u.MoreRoles, Source: source, At: now,
 	})
 	return u, err
 }
@@ -276,10 +288,11 @@ func (s *Store) SetUsername(ctx context.Context, id bson.ObjectID, username stri
 	return s.modifyUser(ctx, byID(id), set(bson.D{{Key: "username", Value: username}}))
 }
 
-// SetRole changes a role. Demoting an admin is undone (ErrLastAdmin) if it
+// SetRole gives the user a role and what it is limited to, and any more roles
+// (in the order of model.SortGrants), replacing the ones they had. Demoting an admin is undone (ErrLastAdmin) if it
 // would leave no admin — checked after the write, so two admins demoting each
 // other at the same moment cannot both succeed.
-func (s *Store) SetRole(ctx context.Context, id bson.ObjectID, role string, koloms []int, bipras []bson.ObjectID) (*model.User, error) {
+func (s *Store) SetRole(ctx context.Context, id bson.ObjectID, role string, koloms []int, bipras []bson.ObjectID, more ...model.Grant) (*model.User, error) {
 	// only scoped users and viewers have koloms and categories (the old
 	// one-kolom and one-category fields go too)
 	fields := bson.D{{Key: "role", Value: role}, {Key: "updatedAt", Value: time.Now().UTC()}}
@@ -294,6 +307,11 @@ func (s *Store) SetRole(ctx context.Context, id bson.ObjectID, role string, kolo
 	} else {
 		unset = append(unset, bson.E{Key: "bipraIds", Value: ""})
 	}
+	if len(more) > 0 {
+		fields = append(fields, bson.E{Key: "moreRoles", Value: more})
+	} else {
+		unset = append(unset, bson.E{Key: "moreRoles", Value: ""})
+	}
 	update := bson.D{{Key: "$set", Value: fields}, {Key: "$unset", Value: unset}}
 	u, err := s.modifyUser(ctx, byID(id), update)
 	if err != nil || role == model.RoleAdmin {
@@ -302,7 +320,11 @@ func (s *Store) SetRole(ctx context.Context, id bson.ObjectID, role string, kolo
 	if n, err := s.CountAdmins(ctx); err != nil || n > 0 {
 		return u, err
 	}
-	if _, err := s.modifyUser(ctx, byID(id), set(bson.D{{Key: "role", Value: model.RoleAdmin}})); err != nil {
+	// an admin again, without the limits and roles just written
+	if _, err := s.modifyUser(ctx, byID(id), bson.D{
+		{Key: "$set", Value: bson.D{{Key: "role", Value: model.RoleAdmin}}},
+		{Key: "$unset", Value: bson.D{{Key: "koloms", Value: ""}, {Key: "bipraIds", Value: ""}, {Key: "moreRoles", Value: ""}}},
+	}); err != nil {
 		return nil, err
 	}
 	return nil, ErrLastAdmin

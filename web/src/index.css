@@ -692,6 +692,26 @@ tr.highlight {
   border: 0;
   min-width: 0;
 }
+/* the roles have long labels: one per line */
+.check-group.roles {
+  grid-template-columns: 1fr;
+}
+.role-scope {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.role-scope h4,
+.role-scope p {
+  margin: 0;
+}
+.role-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
 .check-group:disabled .check {
   opacity: 0.5;
 }

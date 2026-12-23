@@ -244,7 +244,7 @@ reach the app (not signed in, not an admin) are not logged either.
   *Masuk dengan Passkey* on the sign-in page without typing a username.
 - **Admin → Pengguna:** add users (role *Admin*, *Pengguna*, *Pengguna –
   kelola kolom/BIPRA*, *Pengguna – hanya lihat* or *Bendahara*, see below) with a generated
-  temporary password, edit username/role, reset a password (optionally removing
+  temporary password, edit username/roles, reset a password (optionally removing
   the user's passkeys, e.g. for a lost phone) and delete users. New and reset
   accounts must change their password at the next sign-in. You cannot delete or
   demote yourself, and there is always at least one admin. The list shows each
@@ -266,6 +266,13 @@ reach the app (not signed in, not an admin) are not logged either.
   | Pengguna – kelola kolom/BIPRA | **their koloms** (any number): families, members and **every service** there, BIPRA ones too. **Their BIPRA categories** (any number): the services whose jenis ibadah is linked to one of them, **in every kolom** (or "Semua kolom"). Koloms and categories may be combined (they add up); at least one in all | their koloms, and their categories' members in every kolom |
   | Pengguna – hanya lihat | nothing (only their own username, password and passkeys) | with nothing chosen: every kolom; otherwise their koloms and their categories' members in every kolom (combined like above) |
   | Bendahara | **the kas (cash books) of their koloms and/or their BIPRA categories** (at least one in all): cash in and cash out; no other jemaat data | their koloms, and their categories' members in every kolom |
+
+  A user may have **more than one role**; their rights add up, and each role
+  keeps its own koloms and categories. E.g. *kelola kolom/BIPRA* for Kolom 3
+  plus *Bendahara* for Kolom 5: changes the families of Kolom 3 and the kas of
+  Kolom 5, and sees the data of both. Admin includes every other role and
+  Pengguna includes *kelola kolom/BIPRA* and *hanya lihat*, so those are not
+  combined (Pengguna + Bendahara is fine).
 
   The server enforces this (`403` otherwise, also for moving data into or out
   of their koloms). In the web app a limited user (*kelola kolom/BIPRA* or a
@@ -638,8 +645,8 @@ user has proven who they are).
 | PUT    | `/api/auth/passkeys/{id}`              | rename `{name}`                           |
 | DELETE | `/api/auth/passkeys/{id}`              |                                           |
 | GET    | `/api/users`                           | admin                                     |
-| POST   | `/api/users`                           | admin: `{username, password, role, koloms, bipraIds}` — role `admin`, `user`, `scoped` (then `koloms`, kolom numbers, and/or `bipraIds`, BIPRA category ids, at least one in all), `viewer` (`koloms`/`bipraIds` optional; none: sees everything) or `treasurer` (`koloms` and/or `bipraIds`, at least one in all) |
-| PUT    | `/api/users/{id}`                      | admin: `{username, role, koloms, bipraIds}` |
+| POST   | `/api/users`                           | admin: `{username, password, role, koloms, bipraIds}` — role `admin`, `user`, `scoped` (then `koloms`, kolom numbers, and/or `bipraIds`, BIPRA category ids, at least one in all), `viewer` (`koloms`/`bipraIds` optional; none: sees everything) or `treasurer` (`koloms` and/or `bipraIds`, at least one in all); further roles in `moreRoles: [{role, koloms, bipraIds}]` (`admin` alone; `user` only with `treasurer`) |
+| PUT    | `/api/users/{id}`                      | admin: `{username, role, koloms, bipraIds, moreRoles}` — the roles replace the ones the user had |
 | POST   | `/api/users/{id}/reset-password`       | admin: `{password, clearPasskeys}`; also unlocks |
 | POST   | `/api/users/{id}/logout`               | admin: `{reason}` (required, 3–200 characters; kept in the activity log) — ends all of the user's sessions, web and Android |
 | POST   | `/api/auth/calendar-token`             | `{reset?}` → `{token}`: the secret of the user's calendar feed link (created on first use; `reset` replaces it) |

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { loginsApi, usersApi, type LoginSource, type LoginStats, type Role, type User } from '../api'
-import { roleLabel, useAuth } from '../auth'
+import { loginsApi, usersApi, type LoginSource, type LoginStats, type Role, type Roles, type User } from '../api'
+import { grantLabel, hasScope, roleLabel, rolesOf, useAuth } from '../auth'
 import { PasswordStrength } from '../components/PasswordStrength'
 import { Badge, ConfirmDelete, Field, FormShell, Modal, PageHeader, Status } from '../components/ui'
 import { useData } from '../data'
@@ -13,6 +13,14 @@ type Dialog =
   | { kind: 'logout'; user: { id: string; username: string } }
   | { kind: 'created'; user: User; password: string }
   | null
+
+const ROLE_TONES: Record<Role, string | undefined> = {
+  admin: 'pkb',
+  user: undefined,
+  scoped: 'pemuda',
+  viewer: 'amber',
+  treasurer: 'green',
+}
 
 export default function AdminUsers() {
   const { user: me } = useAuth()
@@ -82,9 +90,13 @@ export default function AdminUsers() {
                       {u.username} {self && <span className="muted">(Anda)</span>}
                     </td>
                     <td>
-                      <Badge tone={u.role === 'admin' ? 'pkb' : u.role === 'scoped' ? 'pemuda' : u.role === 'viewer' ? 'amber' : u.role === 'treasurer' ? 'green' : undefined}>
-                        {roleLabel(u, categories)}
-                      </Badge>
+                      <div className="role-badges">
+                        {rolesOf(u).map((g) => (
+                          <Badge key={g.role} tone={ROLE_TONES[g.role]}>
+                            {grantLabel(g, categories)}
+                          </Badge>
+                        ))}
+                      </div>
                     </td>
                     <td>
                       {locked ? (
@@ -254,9 +266,8 @@ function TempPassword({ username, password }: { username: string; password: stri
 
 function AddUser({ onClose, onCreated }: { onClose: () => void; onCreated: (u: User, password: string) => void }) {
   const [username, setUsername] = useState('')
-  const [role, setRole] = useState<Role>('user')
-  const [koloms, setKoloms] = useState<number[]>([])
-  const [bipraIds, setBipraIds] = useState<string[]>([])
+  // nothing ticked: a default Pengguna would stay on beside Bendahara and give it every kolom
+  const [roles, setRoles] = useState<RoleDraft>(() => draftOf(null))
   const [password, setPassword] = useState(generatePassword)
   return (
     <Modal title="Tambah Pengguna" onClose={onClose}>
@@ -265,13 +276,12 @@ function AddUser({ onClose, onCreated }: { onClose: () => void; onCreated: (u: U
         submitLabel="Tambah"
         onSubmit={async () => {
           requireValid(password, username)
-          requireScope(role, koloms, bipraIds)
+          const chosen = rolesFrom(roles)
           onCreated(
             await usersApi.create({
               username,
               password,
-              role,
-              ...scopeOf(role, koloms, bipraIds),
+              ...chosen,
             }),
             password,
           )
@@ -280,14 +290,7 @@ function AddUser({ onClose, onCreated }: { onClose: () => void; onCreated: (u: U
         <Field label="Username">
           <input autoCapitalize="none" required minLength={3} maxLength={32} value={username} onChange={(e) => setUsername(e.target.value)} />
         </Field>
-        <RoleFields
-          role={role}
-          koloms={koloms}
-          bipraIds={bipraIds}
-          onRole={setRole}
-          onKoloms={setKoloms}
-          onBipras={setBipraIds}
-        />
+        <RoleFields roles={roles} onChange={setRoles} />
         <Field label="Password sementara" wide>
           <PasswordInput value={password} username={username} onChange={setPassword} />
         </Field>
@@ -309,19 +312,16 @@ function EditUser({
   onSaved: () => Promise<void>
 }) {
   const [username, setUsername] = useState(user.username)
-  const [role, setRole] = useState<Role>(user.role)
-  const [koloms, setKoloms] = useState<number[]>(user.koloms ?? [])
-  const [bipraIds, setBipraIds] = useState<string[]>(user.bipraIds ?? [])
+  const [roles, setRoles] = useState<RoleDraft>(() => draftOf(user))
   return (
     <Modal title="Ubah Pengguna" onClose={onClose}>
       <FormShell
         onCancel={onClose}
         onSubmit={async () => {
-          requireScope(role, koloms, bipraIds)
+          const chosen = rolesFrom(roles)
           await usersApi.update(user.id, {
             username,
-            role,
-            ...scopeOf(role, koloms, bipraIds),
+            ...chosen,
           })
           await onSaved()
           onClose()
@@ -330,31 +330,58 @@ function EditUser({
         <Field label="Username">
           <input autoCapitalize="none" required minLength={3} maxLength={32} value={username} onChange={(e) => setUsername(e.target.value)} />
         </Field>
-        <RoleFields
-          role={role}
-          koloms={koloms}
-          bipraIds={bipraIds}
-          disabled={self}
-          onRole={setRole}
-          onKoloms={setKoloms}
-          onBipras={setBipraIds}
-        />
+        <RoleFields roles={roles} disabled={self} onChange={setRoles} />
         {self && <p className="wide muted small">Role akun sendiri tidak dapat diubah.</p>}
       </FormShell>
     </Modal>
   )
 }
 
-function requireScope(role: Role, koloms: number[], bipraIds: string[]) {
-  if (role === 'scoped' && !koloms.length && !bipraIds.length)
-    throw new Error('Pilih minimal satu kolom atau kategori BIPRA yang dikelola pengguna ini')
-  if (role === 'treasurer' && !koloms.length && !bipraIds.length)
-    throw new Error('Pilih minimal satu kolom atau kategori BIPRA yang kasnya dikelola bendahara ini')
+/** The form's choices per role; an unticked role keeps its koloms and categories until the form closes. */
+type RoleDraft = Record<Role, { on: boolean; koloms: number[]; bipraIds: string[] }>
+
+const ROLE_CHOICES: { role: Role; label: string }[] = [
+  { role: 'user', label: 'Pengguna — kelola data semua kolom' },
+  { role: 'scoped', label: 'Pengguna – kelola kolom/BIPRA — kolom dan/atau kategori BIPRA yang dipilih' },
+  { role: 'treasurer', label: 'Bendahara — kelola kas masuk/keluar kolom dan/atau BIPRA yang dipilih' },
+  { role: 'viewer', label: 'Pengguna – hanya lihat — tidak dapat mengubah data' },
+  { role: 'admin', label: 'Admin — semua hak, juga kelola pengguna' },
+]
+
+/** Roles that do not go together, because one includes the other (the server refuses them too). */
+const EXCLUDES: Record<Role, Role[]> = {
+  admin: ['user', 'scoped', 'treasurer', 'viewer'],
+  user: ['admin', 'scoped', 'viewer'],
+  scoped: ['admin', 'user'],
+  treasurer: ['admin'],
+  viewer: ['admin', 'user'],
 }
 
-/** What the role is limited to, as sent to the server. */
-function scopeOf(role: Role, koloms: number[], bipraIds: string[]) {
-  return role === 'scoped' || role === 'viewer' || role === 'treasurer' ? { koloms, bipraIds } : {}
+function draftOf(u: Roles | null): RoleDraft {
+  const of = (role: Role) => {
+    const g = rolesOf(u).find((x) => x.role === role)
+    return { on: !!g, koloms: g?.koloms ?? [], bipraIds: g?.bipraIds ?? [] }
+  }
+  return {
+    admin: of('admin'),
+    user: of('user'),
+    scoped: of('scoped'),
+    treasurer: of('treasurer'),
+    viewer: of('viewer'),
+  }
+}
+
+/** The ticked roles, as sent to the server; throws what is still missing. */
+function rolesFrom(d: RoleDraft): Roles {
+  const [first, ...moreRoles] = ROLE_CHOICES.filter(({ role }) => d[role].on).map(({ role }) =>
+    hasScope(role) ? { role, koloms: d[role].koloms, bipraIds: d[role].bipraIds } : { role },
+  )
+  if (!first) throw new Error('Pilih minimal satu role')
+  const empty = (role: Role) => d[role].on && !d[role].koloms.length && !d[role].bipraIds.length
+  if (empty('scoped')) throw new Error('Pilih minimal satu kolom atau kategori BIPRA yang dikelola pengguna ini')
+  if (empty('treasurer'))
+    throw new Error('Pilih minimal satu kolom atau kategori BIPRA yang kasnya dikelola bendahara ini')
+  return { ...first, moreRoles }
 }
 
 /** Adds or removes v from list. */
@@ -362,80 +389,116 @@ function toggle<T>(list: T[], v: T, on: boolean) {
   return on ? (list.includes(v) ? list : [...list, v]) : list.filter((x) => x !== v)
 }
 
-/**
- * Role, and the koloms and/or BIPRA categories a scoped user manages
- * (at least one) or a viewer sees (none: everything).
- */
+/** The user's roles (at least one), each limited role with its own koloms and/or BIPRA categories. */
 function RoleFields({
+  roles,
+  disabled,
+  onChange,
+}: {
+  roles: RoleDraft
+  disabled?: boolean
+  onChange: (r: RoleDraft) => void
+}) {
+  const pick = (role: Role, on: boolean) => {
+    const next = { ...roles, [role]: { ...roles[role], on } }
+    if (on) for (const x of EXCLUDES[role]) next[x] = { ...next[x], on: false }
+    onChange(next)
+  }
+  return (
+    <>
+      <fieldset className="wide check-group roles" disabled={disabled}>
+        <legend>Role (boleh lebih dari satu)</legend>
+        {ROLE_CHOICES.map(({ role, label }) => (
+          <label key={role} className="check">
+            <input type="checkbox" checked={roles[role].on} onChange={(e) => pick(role, e.target.checked)} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <p className="wide muted small">
+        Hak semua role yang dipilih digabung; kolom dan kategori BIPRA dipilih sendiri untuk tiap role. Role yang sudah
+        tercakup role lain dilepas otomatis (mis. Admin mencakup semuanya).
+      </p>
+      {ROLE_CHOICES.filter(({ role }) => hasScope(role) && roles[role].on).map(({ role }) => (
+        <ScopeFields
+          key={role}
+          role={role}
+          koloms={roles[role].koloms}
+          bipraIds={roles[role].bipraIds}
+          disabled={disabled}
+          onChange={(scope) => onChange({ ...roles, [role]: { ...roles[role], ...scope } })}
+        />
+      ))}
+    </>
+  )
+}
+
+const SCOPE_TITLES: Partial<Record<Role, { title: string; verb: string }>> = {
+  scoped: { title: 'Kelola kolom/BIPRA', verb: 'dikelola' },
+  treasurer: { title: 'Bendahara', verb: 'kasnya dikelola' },
+  viewer: { title: 'Hanya lihat', verb: 'dilihat' },
+}
+
+/**
+ * The koloms and/or BIPRA categories one role is limited to: at least one,
+ * but for a viewer (none: everything).
+ */
+function ScopeFields({
   role,
   koloms: chosenKoloms,
   bipraIds,
   disabled,
-  onRole,
-  onKoloms,
-  onBipras,
+  onChange,
 }: {
   role: Role
   koloms: number[]
   bipraIds: string[]
   disabled?: boolean
-  onRole: (r: Role) => void
-  onKoloms: (k: number[]) => void
-  onBipras: (ids: string[]) => void
+  onChange: (scope: { koloms?: number[]; bipraIds?: string[] }) => void
 }) {
   const { koloms, categories } = useData()
-  const verb = role === 'viewer' ? 'dilihat' : role === 'treasurer' ? 'kasnya dikelola' : 'dikelola'
+  const { title, verb } = SCOPE_TITLES[role] ?? { title: '', verb: '' }
   return (
-    <>
-      <Field label="Role" wide>
-        <select value={role} disabled={disabled} onChange={(e) => onRole(e.target.value as Role)}>
-          <option value="user">Pengguna — kelola data semua kolom</option>
-          <option value="scoped">Pengguna – kelola kolom/BIPRA — kolom dan/atau kategori BIPRA yang dipilih</option>
-          <option value="viewer">Pengguna – hanya lihat — tidak dapat mengubah data</option>
-          <option value="treasurer">Bendahara — kelola kas masuk/keluar kolom dan/atau BIPRA yang dipilih</option>
-          <option value="admin">Admin — juga kelola pengguna</option>
-        </select>
-      </Field>
-      {(role === 'scoped' || role === 'viewer' || role === 'treasurer') && (
-        <>
-          <fieldset className="wide check-group" disabled={disabled}>
-            <legend>Kolom yang {verb} (boleh lebih dari satu)</legend>
-            {koloms.map((k) => (
-              <label key={k.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={chosenKoloms.includes(k.number)}
-                  onChange={(e) => onKoloms(toggle(chosenKoloms, k.number, e.target.checked).toSorted((a, b) => a - b))}
-                />
-                Kolom {k.number}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="wide check-group" disabled={disabled}>
-            <legend>Kategori BIPRA yang {verb} (boleh lebih dari satu)</legend>
-            {categories.map((c) => (
-              <label key={c.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={bipraIds.includes(c.id)}
-                  onChange={(e) => onBipras(toggle(bipraIds, c.id, e.target.checked))}
-                />
-                {c.name}
-              </label>
-            ))}
-          </fieldset>
-        </>
-      )}
+    <section className="wide role-scope" aria-label={title}>
+      <h4>{title}</h4>
+      <fieldset className="check-group" disabled={disabled}>
+        <legend>Kolom yang {verb} (boleh lebih dari satu)</legend>
+        {koloms.map((k) => (
+          <label key={k.id} className="check">
+            <input
+              type="checkbox"
+              checked={chosenKoloms.includes(k.number)}
+              onChange={(e) =>
+                onChange({ koloms: toggle(chosenKoloms, k.number, e.target.checked).toSorted((a, b) => a - b) })
+              }
+            />
+            Kolom {k.number}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="check-group" disabled={disabled}>
+        <legend>Kategori BIPRA yang {verb} (boleh lebih dari satu)</legend>
+        {categories.map((c) => (
+          <label key={c.id} className="check">
+            <input
+              type="checkbox"
+              checked={bipraIds.includes(c.id)}
+              onChange={(e) => onChange({ bipraIds: toggle(bipraIds, c.id, e.target.checked) })}
+            />
+            {c.name}
+          </label>
+        ))}
+      </fieldset>
       {role === 'treasurer' && (
-        <p className="wide muted small">
+        <p className="muted small">
           Pilih minimal satu kolom atau kategori BIPRA; keduanya boleh dipilih bersama. Dapat mencatat, mengubah dan
-          menghapus <b>kas masuk</b> (mis. persembahan ibadah, atau sumber lain) dan <b>kas keluar</b> di halaman Kas:
+          menghapus <b>kas masuk</b> (mis. persembahan ibadah, atau sumber lain) dan <b>kas keluar</b> di halaman Kas:{' '}
           <b>Kolom:</b> kas kolom tersebut. <b>Kategori BIPRA:</b> kas kategori tersebut (seluruh jemaat). Data jemaat
           kolom dan anggota kategori tersebut hanya dapat dilihat, tidak diubah.
         </p>
       )}
       {role === 'viewer' && (
-        <p className="wide muted small">
+        <p className="muted small">
           Hanya dapat melihat data, tidak dapat menambah, mengubah atau menghapus apa pun (kecuali username, password dan
           passkey akunnya sendiri). <b>Tanpa pilihan:</b> melihat data seluruh jemaat. <b>Kolom:</b> semua data kolom
           tersebut, termasuk BIPRA-nya. <b>Kategori BIPRA:</b> anggota dan jadwal ibadah kategori tersebut di semua
@@ -443,7 +506,7 @@ function RoleFields({
         </p>
       )}
       {role === 'scoped' && (
-        <p className="wide muted small">
+        <p className="muted small">
           Pilih minimal satu kolom atau kategori BIPRA; keduanya boleh dipilih bersama. <b>Kolom:</b> dapat menambah,
           mengubah dan menghapus keluarga, anggota dan semua jadwal ibadah kolom tersebut (termasuk jadwal BIPRA), dan
           melihat data pribadinya. <b>Kategori BIPRA:</b> dapat mengelola jadwal ibadah jenis yang terhubung ke kategori
@@ -452,7 +515,7 @@ function RoleFields({
           dan Kategorial BIPRA disembunyikan.
         </p>
       )}
-    </>
+    </section>
   )
 }
 

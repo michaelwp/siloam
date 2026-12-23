@@ -134,7 +134,7 @@ func (s *Store) DeleteKolom(ctx context.Context, id bson.ObjectID) error {
 		return ErrKolomInUse
 	}
 	// a scoped user manages it, a viewer sees it, or a treasurer keeps its kas
-	if n, err = s.users.CountDocuments(ctx, bson.D{{Key: "role", Value: bson.D{{Key: "$in", Value: bson.A{model.RoleScoped, model.RoleViewer, model.RoleTreasurer}}}}, {Key: "koloms", Value: k.Number}}); err != nil {
+	if n, err = s.users.CountDocuments(ctx, usersWith("koloms", k.Number)); err != nil {
 		return err
 	}
 	if n > 0 {

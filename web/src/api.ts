@@ -254,6 +254,16 @@ export const kasApi = {
 
 export type Role = 'admin' | 'user' | 'scoped' | 'viewer' | 'treasurer'
 
+/** One role with what it is limited to. */
+export type Grant = {
+  role: Role
+  koloms?: number[] // role 'scoped': the koloms they manage; 'viewer': see (none: all); 'treasurer': keep the kas of
+  bipraIds?: string[] // likewise, BIPRA categories
+}
+
+/** A user's roles: one, and any more, each with its own limits (see rolesOf in auth.ts). */
+export type Roles = Grant & { moreRoles?: Grant[] }
+
 export type Passkey = {
   id: string
   name: string
@@ -261,12 +271,9 @@ export type Passkey = {
   lastUsedAt: string | null
 }
 
-export type User = {
+export type User = Roles & {
   id: string
   username: string
-  role: Role
-  koloms?: number[] // role 'scoped': the koloms they manage; 'viewer': see (none: all); 'treasurer': keep the kas of
-  bipraIds?: string[] // role 'scoped': the BIPRA categories they manage; 'viewer': see
   mustChangePassword: boolean
   failedLogins: number
   lockedAt: string | null
@@ -360,14 +367,11 @@ export const adminApi = {
 
 export type LoginSource = 'web' | 'android'
 
-/** One sign-in (kept 90 days), with the user's role at that moment. */
-export type Login = {
+/** One sign-in (kept 90 days), with the user's roles at that moment. */
+export type Login = Roles & {
   id: string
   userId: string
   username: string
-  role: Role
-  koloms?: number[]
-  bipraIds?: string[]
   source: LoginSource
   at: string
 }
@@ -381,16 +385,13 @@ export type LoginStats = {
   web: number
   android: number
   logins: Login[]
-  active: {
+  active: (Roles & {
     userId: string
     username: string
-    role: Role
-    koloms?: number[]
-    bipraIds?: string[]
     web: number
     android: number
     since: string
-  }[]
+  })[]
 }
 
 export const loginsApi = {
@@ -403,9 +404,9 @@ export const loginsApi = {
 
 export const usersApi = {
   list: () => request<User[]>('GET', '/api/users'),
-  create: (body: { username: string; password: string; role: Role; koloms?: number[]; bipraIds?: string[] }) =>
+  create: (body: Roles & { username: string; password: string }) =>
     request<User>('POST', '/api/users', body),
-  update: (id: string, body: { username: string; role: Role; koloms?: number[]; bipraIds?: string[] }) =>
+  update: (id: string, body: Roles & { username: string }) =>
     request<User>('PUT', `/api/users/${id}`, body),
   /** ends all of the user's sessions (web and Android); the reason goes to the activity log */
   logout: (id: string, reason: string) => request<User>('POST', `/api/users/${id}/logout`, { reason }),
