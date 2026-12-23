@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -262,7 +265,7 @@ private fun BookPage(
     }
 }
 
-/** Jump to a month: a year (‹ ›) and its 12 months, those in [used] (with entries) marked with a dot. */
+/** Jump to a month: a year (‹ › or from a list) and its 12 months, those in [used] (with entries) marked with a dot. */
 @Composable
 private fun MonthPicker(selected: YearMonth, current: YearMonth, used: Set<YearMonth>, onDismiss: () -> Unit, onPick: (YearMonth) -> Unit) {
     var year by rememberSaveable { mutableIntStateOf(selected.year) }
@@ -273,7 +276,7 @@ private fun MonthPicker(selected: YearMonth, current: YearMonth, used: Set<YearM
                 IconButton(onClick = { year-- }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Tahun sebelumnya")
                 }
-                Text("$year", textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                YearMenu(year, current.year, used, Modifier.weight(1f)) { year = it }
                 IconButton(onClick = { year++ }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Tahun berikutnya")
                 }
@@ -299,6 +302,40 @@ private fun MonthPicker(selected: YearMonth, current: YearMonth, used: Set<YearM
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
     )
+}
+
+/** The year, tapped: a list of years, newest first (all with entries, and at least the last five and the next). */
+@Composable
+private fun YearMenu(year: Int, current: Int, used: Set<YearMonth>, modifier: Modifier, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val usedYears = remember(used) { used.mapTo(mutableSetOf()) { it.year } }
+    val years = (usedYears + listOf(year, current - 5, current + 1)).let { it.max() downTo it.min() }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        TextButton(onClick = { open = true }) {
+            Text("$year", style = MaterialTheme.typography.headlineSmall)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Pilih tahun")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+            years.forEach { y ->
+                val label = "$y" + if (y in usedYears) ", ada catatan" else ""
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "$y",
+                            fontWeight = if (y == year) FontWeight.Bold else FontWeight.Normal,
+                            color = if (y == year) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = label },
+                        )
+                    },
+                    trailingIcon = { if (y in usedYears) Dot(MaterialTheme.colorScheme.primary) },
+                    onClick = {
+                        open = false
+                        onPick(y)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable

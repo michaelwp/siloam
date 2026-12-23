@@ -85,7 +85,7 @@ server; they still get the update notice, so publish the new APK on
 | HUT | Birthdays month by month (day and month only) |
 | Jemaat | Families and their members, searchable |
 | BIPRA | Members per Kategorial BIPRA category, searchable |
-| Kas | Only for who may read a cash book: the books with their balance, and each one month by month as on the web (judul, entries, Jumlah, Saldo Bulan Lalu, Saldo); tap the month's name to jump to any month and year (a dot marks those with entries). Admins and the book's Bendahara add (*+ Kas Masuk*, *+ Kas Keluar*, *+ Baris*), change and delete entries (tap one). Needs a connection: only the totals are kept for offline use |
+| Kas | Only for who may read a cash book: the books with their balance, and each one month by month as on the web (judul, entries, Jumlah, Saldo Bulan Lalu, Saldo); tap the month's name to jump to any month and year, the year from a list (a dot marks those with entries). Admins and the book's Bendahara add (*+ Kas Masuk*, *+ Kas Keluar*, *+ Baris*), change and delete entries (tap one). Needs a connection: only the totals are kept for offline use |
 
 It also sends **background notifications**:
 
