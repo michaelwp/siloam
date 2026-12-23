@@ -1,23 +1,30 @@
 package id.gmimsiloam.jemaat.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,12 +37,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -147,6 +158,14 @@ private fun BookPage(
     var month by rememberSaveable(ref.query) { mutableStateOf(YearMonth.from(today)) }
     val view = remember(book, month) { book?.let { kasMonth(it.entries, month) } }
     val services = remember(data.services) { data.services.associateBy { it.id } }
+    var picking by rememberSaveable(ref.query) { mutableStateOf(false) }
+    if (picking) {
+        val used = remember(book) { book?.entries.orEmpty().mapTo(mutableSetOf()) { YearMonth.from(it.date) } }
+        MonthPicker(month, YearMonth.from(today), used, onDismiss = { picking = false }) {
+            month = it
+            picking = false
+        }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -166,12 +185,15 @@ private fun BookPage(
                 IconButton(onClick = { month = month.minusMonths(1) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Bulan sebelumnya")
                 }
-                Text(
-                    "${MONTHS[month.monthValue - 1]} ${month.year}",
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
+                TextButton(onClick = { picking = true }, modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${MONTHS[month.monthValue - 1]} ${month.year}",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = "Pilih bulan dan tahun")
+                }
                 IconButton(onClick = { month = month.plusMonths(1) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Bulan berikutnya")
                 }
@@ -238,6 +260,73 @@ private fun BookPage(
             Total("Saldo", view.closing, bold = true)
         }
     }
+}
+
+/** Jump to a month: a year (‹ ›) and its 12 months, those in [used] (with entries) marked with a dot. */
+@Composable
+private fun MonthPicker(selected: YearMonth, current: YearMonth, used: Set<YearMonth>, onDismiss: () -> Unit, onPick: (YearMonth) -> Unit) {
+    var year by rememberSaveable { mutableIntStateOf(selected.year) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { year-- }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Tahun sebelumnya")
+                }
+                Text("$year", textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                IconButton(onClick = { year++ }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Tahun berikutnya")
+                }
+            }
+        },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (1..12).chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { m ->
+                            val ym = YearMonth.of(year, m)
+                            MonthCell(ym, ym == selected, ym == current, ym in used, Modifier.weight(1f)) { onPick(ym) }
+                        }
+                    }
+                }
+                if (used.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Dot(MaterialTheme.colorScheme.primary)
+                        Text("ada catatan kas", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
+
+@Composable
+private fun MonthCell(month: YearMonth, selected: Boolean, current: Boolean, used: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val name = MONTHS[month.monthValue - 1]
+    val label = "$name ${month.year}" + if (used) ", ada catatan" else ""
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (current && !selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+        modifier = modifier,
+    ) {
+        Column(
+            Modifier.padding(vertical = 10.dp).clearAndSetSemantics { contentDescription = label },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(name.take(3), style = MaterialTheme.typography.titleSmall)
+            Dot(if (!used) Color.Transparent else if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun Dot(color: Color) {
+    Box(Modifier.size(6.dp).background(color, CircleShape))
 }
 
 /** An entry: its text (and ibadah, No. bukti) and the amount, + in or − out; tapped: the form. */
